@@ -3,12 +3,14 @@
   "events": {
     "broken_rail": {
       "title_text_id": "event_broken_rail_title",
+      "display_name": "断轨事故",
+      "description_text": "前方铁路发生断裂。请选择处理方式。不同选择会消耗材料、燃料或增加火车损伤。",
       "trigger_rate": 0.35,
       "options": [
-        {"id":"pay_parts","label_text_id":"event_broken_rail_pay","costs":[{"resource_id":"mechanical_part","amount":4}],"time_seconds":30,"damage_rate":0},
-        {"id":"engineer_repair","label_text_id":"event_broken_rail_engineer","costs":[{"resource_id":"mechanical_part","amount":2}],"time_seconds":45,"damage_rate":0},
-        {"id":"search_parts","label_text_id":"event_broken_rail_search","costs":[],"time_seconds":120,"damage_rate":0.05},
-        {"id":"detour","label_text_id":"event_broken_rail_detour","costs":[{"resource_id":"credit","amount":0}],"time_seconds":90,"fuel_multiplier":1.5,"damage_rate":0}
+        {"id":"pay_parts","label_text_id":"event_broken_rail_pay","display_name":"直接支付材料","description_text":"立刻修复铁路，消耗 4 个机械零件。","costs":[{"resource_id":"mechanical_part","amount":4}],"time_seconds":30,"damage_rate":0},
+        {"id":"engineer_repair","label_text_id":"event_broken_rail_engineer","display_name":"派麦抢修","description_text":"由麦负责抢修，成本降低，但需要麦在出战队伍中。","requires_companion_id":"engineer_mai","costs":[{"resource_id":"mechanical_part","amount":2}],"time_seconds":45,"damage_rate":0},
+        {"id":"search_parts","label_text_id":"event_broken_rail_search","display_name":"寻找替代零件","description_text":"不消耗材料，但会花费时间并增加火车损伤。","costs":[],"time_seconds":120,"damage_rate":0.05},
+        {"id":"detour","label_text_id":"event_broken_rail_detour","display_name":"绕路前进","description_text":"避开断轨，额外消耗燃料，不需要维修材料。","costs":[{"resource_id":"credit","amount":0}],"time_seconds":90,"fuel_multiplier":1.5,"damage_rate":0}
       ]
     },
     "raider_train_attack": {

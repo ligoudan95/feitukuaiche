@@ -6,10 +6,10 @@ uid="uid://bq4b10g3d7p6a"
 
 [deps]
 
-files=["res://config_demo/maps.display.translation", "res://config_demo/maps.map.translation", "res://config_demo/maps.distance.translation", "res://config_demo/maps.base.translation", "res://config_demo/maps.base.translation", "res://config_demo/maps.risk.translation", "res://config_demo/maps.required.translation", "res://config_demo/maps.loot.translation", "res://config_demo/maps.unlock.translation"]
+files=["res://config_demo/maps.display.translation", "res://config_demo/maps.map.translation", "res://config_demo/maps.distance.translation", "res://config_demo/maps.base.translation", "res://config_demo/maps.base.translation", "res://config_demo/maps.risk.translation", "res://config_demo/maps.required.translation", "res://config_demo/maps.loot.translation"]
 
 source_file="res://config_demo/maps.csv"
-dest_files=["res://config_demo/maps.display.translation", "res://config_demo/maps.map.translation", "res://config_demo/maps.distance.translation", "res://config_demo/maps.base.translation", "res://config_demo/maps.base.translation", "res://config_demo/maps.risk.translation", "res://config_demo/maps.required.translation", "res://config_demo/maps.loot.translation", "res://config_demo/maps.unlock.translation"]
+dest_files=["res://config_demo/maps.display.translation", "res://config_demo/maps.map.translation", "res://config_demo/maps.distance.translation", "res://config_demo/maps.base.translation", "res://config_demo/maps.base.translation", "res://config_demo/maps.risk.translation", "res://config_demo/maps.required.translation", "res://config_demo/maps.loot.translation"]
 
 [params]
 

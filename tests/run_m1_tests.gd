@@ -4,6 +4,7 @@ const DataRegistryScript = preload("res://scripts/core/data_registry.gd")
 const InventoryServiceScript = preload("res://scripts/core/inventory_service.gd")
 const TrainServiceScript = preload("res://scripts/core/train_service.gd")
 const SaveServiceScript = preload("res://scripts/core/save_service.gd")
+const TravelServiceScript = preload("res://scripts/core/travel_service.gd")
 
 var failures: Array[String] = []
 
@@ -16,13 +17,18 @@ func _init() -> void:
     _run_test("临时存档读写", _test_save_round_trip)
     _run_test("连续存档备份", _test_save_backup)
     _run_test("损坏正式存档回退备份", _test_corrupt_save_fallback)
+    _run_test("路线预览与燃料计算", _test_route_preview)
+    _run_test("麦的断轨抢修", _test_engineer_rail_repair)
+    _run_test("断轨失败恢复", _test_search_parts_damage_recovery)
+    _run_test("旅行重复请求拒绝", _test_duplicate_travel_rejected)
+    _run_test("旅行中断存档恢复", _test_pending_travel_save_restore)
     if failures.is_empty():
-        print("M1 headless tests passed: 8")
+        print("M1/M2 headless tests passed: 13")
         quit(0)
         return
     for failure in failures:
         push_error(failure)
-    print("M1 headless tests failed: %d" % failures.size())
+    print("M1/M2 headless tests failed: %d" % failures.size())
     quit(1)
 
 func _run_test(test_name: String, callback: Callable) -> void:
@@ -41,7 +47,9 @@ func _new_context() -> Dictionary:
     inventory.setup(registry, state)
     var train = TrainServiceScript.new()
     train.setup(registry, inventory, state)
-    return {"ok": true, "registry": registry, "state": state, "inventory": inventory, "train": train}
+    var travel = TravelServiceScript.new()
+    travel.setup(registry, inventory, train, state)
+    return {"ok": true, "registry": registry, "state": state, "inventory": inventory, "train": train, "travel": travel}
 
 func _test_config_loading() -> Dictionary:
     var context: Dictionary = _new_context()
@@ -202,6 +210,95 @@ func _test_corrupt_save_fallback() -> Dictionary:
         return {"ok": false, "error": "损坏正式存档没有回退到备份"}
     if loaded.get("state", {}).get("inventory", {}).get("credit", 0) != 300:
         return {"ok": false, "error": "备份内容不是上一次有效状态"}
+    for path in [save_path, temp_path, backup_path]:
+        if FileAccess.file_exists(path):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+    return {"ok": true}
+
+func _test_route_preview() -> Dictionary:
+    var context: Dictionary = _new_context()
+    if not context.get("ok", false):
+        return context
+    var travel = context.get("travel")
+    var preview: Dictionary = travel.preview_route("old_yard")
+    if not preview.get("ok", false):
+        return {"ok": false, "error": "旧货场路线预览失败"}
+    if int(preview.get("fuel_cost", 0)) != 5:
+        return {"ok": false, "error": "路线燃料计算错误，实际 %s" % preview.get("fuel_cost", 0)}
+    if preview.get("event_id", "") != "broken_rail":
+        return {"ok": false, "error": "路线没有关联断轨事件"}
+    return {"ok": true}
+
+func _test_engineer_rail_repair() -> Dictionary:
+    var context: Dictionary = _new_context()
+    if not context.get("ok", false):
+        return context
+    var travel = context.get("travel")
+    var inventory = context.get("inventory")
+    var start: Dictionary = travel.start_travel("old_yard")
+    if not start.get("ok", false) or start.get("status", "") != "event_pending":
+        return {"ok": false, "error": "断轨事件没有进入待处理状态"}
+    var result: Dictionary = travel.resolve_pending_event("engineer_repair")
+    if not result.get("ok", false):
+        return {"ok": false, "error": "麦的抢修选项执行失败"}
+    if travel.get_current_node_id() != "old_yard":
+        return {"ok": false, "error": "处理事件后没有抵达旧货场"}
+    if inventory.get_amount("mechanical_part") != 4:
+        return {"ok": false, "error": "麦的抢修成本不正确"}
+    if context.get("state", {}).get("travel_history", []).size() != 1:
+        return {"ok": false, "error": "旅行历史没有记录"}
+    return {"ok": true}
+
+func _test_search_parts_damage_recovery() -> Dictionary:
+    var context: Dictionary = _new_context()
+    if not context.get("ok", false):
+        return context
+    var travel = context.get("travel")
+    var state: Dictionary = context.get("state", {})
+    if not travel.start_travel("old_yard").get("ok", false):
+        return {"ok": false, "error": "断轨失败恢复测试无法出发"}
+    var result: Dictionary = travel.resolve_pending_event("search_parts")
+    if not result.get("ok", false):
+        return {"ok": false, "error": "寻找零件选项执行失败"}
+    if travel.get_current_node_id() != "old_yard":
+        return {"ok": false, "error": "事件失败后没有继续到达旧货场"}
+    if float(state.get("train", {}).get("cars", [])[0].get("condition", 1.0)) >= 1.0:
+        return {"ok": false, "error": "事件损伤没有记录"}
+    return {"ok": true}
+
+func _test_duplicate_travel_rejected() -> Dictionary:
+    var context: Dictionary = _new_context()
+    if not context.get("ok", false):
+        return context
+    var travel = context.get("travel")
+    if not travel.start_travel("old_yard").get("ok", false):
+        return {"ok": false, "error": "重复旅行测试无法出发"}
+    var duplicate: Dictionary = travel.start_travel("old_yard")
+    if duplicate.get("ok", false):
+        return {"ok": false, "error": "待处理事件期间重复出发没有被拒绝"}
+    return {"ok": true}
+
+func _test_pending_travel_save_restore() -> Dictionary:
+    var context: Dictionary = _new_context()
+    if not context.get("ok", false):
+        return context
+    var state: Dictionary = context.get("state", {})
+    var travel = context.get("travel")
+    if not travel.start_travel("old_yard").get("ok", false):
+        return {"ok": false, "error": "旅行存档测试无法出发"}
+    var save_service = SaveServiceScript.new()
+    var save_path := "user://m2_pending_save.json"
+    var temp_path := "user://m2_pending_save.tmp"
+    var backup_path := "user://m2_pending_save.backup.json"
+    var save_result: Dictionary = save_service.save_state_to_paths(state, save_path, temp_path, backup_path)
+    if not save_result.get("ok", false):
+        return {"ok": false, "error": "旅行中断状态写入失败"}
+    var loaded: Dictionary = save_service.load_state_from_paths(save_path, backup_path)
+    if not loaded.get("ok", false):
+        return {"ok": false, "error": "旅行中断状态读取失败"}
+    var loaded_state: Dictionary = loaded.get("state", {})
+    if loaded_state.get("pending_travel", {}).get("status", "") != "event_pending":
+        return {"ok": false, "error": "读取后没有保留待处理旅行事件"}
     for path in [save_path, temp_path, backup_path]:
         if FileAccess.file_exists(path):
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

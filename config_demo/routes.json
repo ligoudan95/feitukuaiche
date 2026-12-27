@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "settings": {
+    "weight_reference": 100.0,
+    "weight_fuel_rate": 0.25
+  },
+  "routes": {
+    "ash_to_old_yard": {
+      "from_node": "ash_station",
+      "to_node": "old_yard",
+      "event_id": "broken_rail"
+    },
+    "old_yard_to_red_relay": {
+      "from_node": "old_yard",
+      "to_node": "red_relay",
+      "event_id": ""
+    }
+  }
+}

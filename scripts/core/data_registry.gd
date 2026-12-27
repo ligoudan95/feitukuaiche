@@ -2,7 +2,7 @@ extends RefCounted
 
 const CONFIG_ROOT := "res://config_demo/"
 const CSV_FILES := ["resources", "train_car_types", "train_modules", "companions", "weapons", "enemies", "maps"]
-const JSON_FILES := ["initial_state", "loot_tables", "quests", "events", "input_actions", "debug"]
+const JSON_FILES := ["initial_state", "loot_tables", "quests", "events", "routes", "input_actions", "debug"]
 
 var tables: Dictionary = {}
 var documents: Dictionary = {}
@@ -107,6 +107,28 @@ func _validate_m1_contract() -> void:
             errors.append("M1 required table %s is empty" % table_name)
     if not documents.has("initial_state"):
         errors.append("M1 required document initial_state is missing")
+    if not documents.has("routes"):
+        errors.append("M2 required document routes is missing")
+    else:
+        for route_id in documents["routes"].get("routes", {}):
+            var route: Dictionary = documents["routes"]["routes"][route_id]
+            if not tables.get("maps", {}).has(route.get("from_node", "")):
+                errors.append("routes.%s.from_node references missing map %s" % [route_id, route.get("from_node", "")])
+            if not tables.get("maps", {}).has(route.get("to_node", "")):
+                errors.append("routes.%s.to_node references missing map %s" % [route_id, route.get("to_node", "")])
+            var event_id: String = route.get("event_id", "")
+            if not event_id.is_empty() and not documents.get("events", {}).get("events", {}).has(event_id):
+                errors.append("routes.%s.event_id references missing event %s" % [route_id, event_id])
+    for event_id in documents.get("events", {}).get("events", {}):
+        var event: Dictionary = documents["events"]["events"][event_id]
+        for option in event.get("options", []):
+            var companion_id: String = option.get("requires_companion_id", "")
+            if not companion_id.is_empty() and not tables.get("companions", {}).has(companion_id):
+                errors.append("events.%s option %s requires missing companion %s" % [event_id, option.get("id", ""), companion_id])
+            for cost in option.get("costs", []):
+                var resource_id: String = cost.get("resource_id", "")
+                if not tables.get("resources", {}).has(resource_id):
+                    errors.append("events.%s option %s references missing resource %s" % [event_id, option.get("id", ""), resource_id])
     for row_id in tables.get("train_car_types", {}):
         var row: Dictionary = tables["train_car_types"][row_id]
         for field in ["base_structure", "base_weight", "base_capacity", "install_slots", "power_output", "base_cost_credit"]:
