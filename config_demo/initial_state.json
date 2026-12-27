@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "state": {
+    "content_version": 1,
+    "inventory": {
+      "credit": 300,
+      "scrap": 18,
+      "mechanical_part": 6,
+      "electronic_part": 0,
+      "medical_supply": 3,
+      "ammo": 60,
+      "railway_map": 0
+    },
+    "train": {
+      "fuel_amount": 30,
+      "cars": [
+        {"car_type_id": "cargo", "condition": 1.0, "installed_modules": ["shelf_rack"]},
+        {"car_type_id": "workshop", "condition": 1.0, "installed_modules": []}
+      ]
+    },
+    "unlocked_modules": ["shelf_rack", "disassembly_bench", "distiller", "refrigerator", "map_table", "armor_plate", "repair_crane", "medical_bed", "ammo_bench", "lookout_post", "smoke_launcher"],
+    "unlocked_nodes": ["ash_station", "old_yard"],
+    "quests": {},
+    "rules": {"module_remove_refund_rate": 0.5}
+  }
+}

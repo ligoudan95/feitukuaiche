@@ -6,10 +6,10 @@ uid="uid://h65if1871004"
 
 [deps]
 
-files=["res://config_demo/train_car_types.display.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.install.translation", "res://config_demo/train_car_types.power.translation", "res://config_demo/train_car_types.base.translation"]
+files=["res://config_demo/train_car_types.display.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.install.translation", "res://config_demo/train_car_types.power.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.allowed.translation"]
 
 source_file="res://config_demo/train_car_types.csv"
-dest_files=["res://config_demo/train_car_types.display.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.install.translation", "res://config_demo/train_car_types.power.translation", "res://config_demo/train_car_types.base.translation"]
+dest_files=["res://config_demo/train_car_types.display.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.install.translation", "res://config_demo/train_car_types.power.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.allowed.translation"]
 
 [params]
 

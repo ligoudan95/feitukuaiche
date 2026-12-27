@@ -1,5 +1,5 @@
-﻿id,display_name,base_structure,base_weight,base_capacity,install_slots,power_output,base_cost_credit
-cargo,货运车厢,120,40,80,3,0,180
-living,居住车厢,100,25,20,3,0,160
-workshop,工坊车厢,110,30,30,3,5,220
-power,动力车厢,150,35,10,2,30,260
+id,display_name,base_structure,base_weight,base_capacity,install_slots,power_output,base_cost_credit,allowed_slot_types
+cargo,货运车厢,120,40,80,3,0,180,storage
+living,居住车厢,100,25,20,3,0,160,survival
+workshop,工坊车厢,110,30,30,3,5,220,workshop
+power,动力车厢,150,35,10,2,30,260,defense;intel

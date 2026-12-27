@@ -1,0 +1,125 @@
+extends RefCounted
+
+var registry
+var inventory
+var state: Dictionary
+
+func setup(data_registry, inventory_service, game_state: Dictionary) -> void:
+    registry = data_registry
+    inventory = inventory_service
+    state = game_state
+
+func get_cars() -> Array:
+    return state.get("train", {}).get("cars", [])
+
+func get_car(index: int) -> Dictionary:
+    var cars: Array = get_cars()
+    if index < 0 or index >= cars.size():
+        return {}
+    return cars[index]
+
+func get_car_summary(index: int) -> Dictionary:
+    var car: Dictionary = get_car(index)
+    var config: Dictionary = registry.get_row("train_car_types", car.get("car_type_id", ""))
+    var installed: Array = car.get("installed_modules", [])
+    var structure := float(config.get("base_structure", 0))
+    var weight := float(config.get("base_weight", 0))
+    var capacity := float(config.get("base_capacity", 0))
+    var power_output := float(config.get("power_output", 0))
+    var power_used := 0.0
+    for module_id in installed:
+        var module: Dictionary = registry.get_row("train_modules", module_id)
+        structure += float(module.get("structure_bonus", 0))
+        weight += float(module.get("weight", 0))
+        capacity += float(module.get("capacity_bonus", 0))
+        power_used += float(module.get("power_draw", 0))
+    return {
+        "car_type_id": car.get("car_type_id", ""),
+        "display_name": config.get("display_name", car.get("car_type_id", "")),
+        "structure": structure,
+        "weight": weight,
+        "capacity": capacity,
+        "install_slots": int(config.get("install_slots", 0)),
+        "power_output": power_output,
+        "power_used": power_used,
+        "installed_modules": installed.duplicate(),
+        "condition": float(car.get("condition", 1.0))
+    }
+
+func get_train_summary() -> Dictionary:
+    var total_weight := 0.0
+    var total_power_output := 0.0
+    var total_power_used := 0.0
+    var total_structure := 0.0
+    for index in get_cars().size():
+        var summary := get_car_summary(index)
+        total_weight += summary.get("weight", 0.0)
+        total_power_output += summary.get("power_output", 0.0)
+        total_power_used += summary.get("power_used", 0.0)
+        total_structure += summary.get("structure", 0.0)
+    return {
+        "total_weight": total_weight,
+        "total_power_output": total_power_output,
+        "total_power_used": total_power_used,
+        "total_structure": total_structure,
+        "fuel_amount": int(state.get("train", {}).get("fuel_amount", 0))
+    }
+
+func get_module_cost(module_id: String) -> Dictionary:
+    var module: Dictionary = registry.get_row("train_modules", module_id)
+    return {
+        "credit": int(module.get("install_cost_credit", 0)),
+        "scrap": int(module.get("install_cost_scrap", 0)),
+        "mechanical_part": int(module.get("install_cost_parts", 0))
+    }
+
+func can_install(index: int, module_id: String) -> Dictionary:
+    var car := get_car(index)
+    var car_config: Dictionary = registry.get_row("train_car_types", car.get("car_type_id", ""))
+    var module: Dictionary = registry.get_row("train_modules", module_id)
+    if car.is_empty() or car_config.is_empty() or module.is_empty():
+        return {"ok": false, "error": "车厢或模块不存在"}
+    if not state.get("unlocked_modules", []).has(module_id):
+        return {"ok": false, "error": "模块尚未解锁"}
+    var installed: Array = car.get("installed_modules", [])
+    if installed.size() >= int(car_config.get("install_slots", 0)):
+        return {"ok": false, "error": "安装格已满"}
+    if installed.has(module_id):
+        return {"ok": false, "error": "同一车厢不能重复安装该模块"}
+    var allowed_types: Array = String(car_config.get("allowed_slot_types", "")).split(";", false)
+    if not allowed_types.has(module.get("slot_type", "")):
+        return {"ok": false, "error": "该车厢不支持此模块类型"}
+    var cost: Dictionary = get_module_cost(module_id)
+    if not inventory.can_afford(cost):
+        return {"ok": false, "error": "资源不足", "cost": cost}
+    return {"ok": true, "cost": cost}
+
+func install_module(index: int, module_id: String) -> Dictionary:
+    var check := can_install(index, module_id)
+    if not check.get("ok", false):
+        return check
+    var payment: Dictionary = inventory.spend_costs(check.get("cost", {}))
+    if not payment.get("ok", false):
+        return payment
+    var cars: Array = state["train"]["cars"]
+    var installed_modules: Array = cars[index].get("installed_modules", [])
+    installed_modules.append(module_id)
+    cars[index]["installed_modules"] = installed_modules
+    return {"ok": true, "car_index": index, "module_id": module_id, "cost": check.get("cost", {})}
+
+func remove_module(index: int, module_id: String) -> Dictionary:
+    var car := get_car(index)
+    var installed: Array = car.get("installed_modules", [])
+    var module_index := installed.find(module_id)
+    if module_index < 0:
+        return {"ok": false, "error": "车厢没有安装该模块"}
+    var refund: Dictionary = get_module_cost(module_id)
+    var refund_rate := float(state.get("rules", {}).get("module_remove_refund_rate", 0.5))
+    for resource_id in refund:
+        refund[resource_id] = int(floor(float(refund[resource_id]) * refund_rate))
+        if not inventory.can_change(resource_id, int(refund[resource_id])):
+            return {"ok": false, "error": "返还资源超过堆叠上限"}
+    installed.remove_at(module_index)
+    for resource_id in refund:
+        inventory.add(resource_id, int(refund[resource_id]))
+    return {"ok": true, "car_index": index, "module_id": module_id, "refund": refund}
