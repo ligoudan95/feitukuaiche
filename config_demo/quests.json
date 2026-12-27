@@ -1,0 +1,21 @@
+﻿{
+  "version": 1,
+  "quests": {
+    "quest_departure": {
+      "title_text_id": "quest_departure_title",
+      "objectives": [
+        {"type":"travel_to_node","target_id":"old_yard","amount":1},
+        {"type":"obtain_resource","target_id":"mechanical_part","amount":8},
+        {"type":"obtain_resource","target_id":"railway_map","amount":1}
+      ],
+      "rewards": [{"type":"resource","target_id":"credit","amount":120},{"type":"unlock_module","target_id":"disassembly_bench"}],
+      "unlocks": ["quest_red_relay"]
+    },
+    "quest_red_relay": {
+      "title_text_id": "quest_red_relay_title",
+      "objectives": [{"type":"travel_to_node","target_id":"red_relay","amount":1}],
+      "rewards": [{"type":"resource","target_id":"electronic_part","amount":6}],
+      "unlocks": []
+    }
+  }
+}

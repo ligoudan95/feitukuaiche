@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://db73ff1cdt7n"
+
+[deps]
+
+files=["res://config_demo/companions.display.translation", "res://config_demo/companions.combat.translation", "res://config_demo/companions.train.translation", "res://config_demo/companions.max.translation", "res://config_demo/companions.move.translation", "res://config_demo/companions.skill.translation", "res://config_demo/companions.skill.translation", "res://config_demo/companions.job.translation", "res://config_demo/companions.job.translation", "res://config_demo/companions.starting.translation"]
+
+source_file="res://config_demo/companions.csv"
+dest_files=["res://config_demo/companions.display.translation", "res://config_demo/companions.combat.translation", "res://config_demo/companions.train.translation", "res://config_demo/companions.max.translation", "res://config_demo/companions.move.translation", "res://config_demo/companions.skill.translation", "res://config_demo/companions.skill.translation", "res://config_demo/companions.job.translation", "res://config_demo/companions.job.translation", "res://config_demo/companions.starting.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

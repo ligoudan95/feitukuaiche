@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://da5luhcn4h8pr"
+
+[deps]
+
+files=["res://config_demo/resources.display.translation", "res://config_demo/resources.unit.translation", "res://config_demo/resources.base.translation", "res://config_demo/resources.stack.translation", "res://config_demo/resources.category.translation"]
+
+source_file="res://config_demo/resources.csv"
+dest_files=["res://config_demo/resources.display.translation", "res://config_demo/resources.unit.translation", "res://config_demo/resources.base.translation", "res://config_demo/resources.stack.translation", "res://config_demo/resources.category.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

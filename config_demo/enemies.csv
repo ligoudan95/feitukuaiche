@@ -1,0 +1,4 @@
+﻿id,display_name,max_health,move_speed,damage,attack_interval_seconds,attack_range_meters,warning_seconds,loot_table_id
+raider,劫掠者,60,65,10,1.4,12,0.8,loot_old_yard_basic
+hound,废土猎犬,45,125,18,1.8,2.0,0.6,loot_old_yard_basic
+rail_gunner,轨道炮手,180,35,35,3.5,18,1.5,loot_old_yard_elite

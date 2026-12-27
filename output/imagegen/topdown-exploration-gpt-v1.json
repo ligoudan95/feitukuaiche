@@ -1,0 +1,8 @@
+{
+  "model_family": "gpt",
+  "model": "gpt-image-2.6",
+  "provider": "一次性站点",
+  "prompt_file": "F:\\godotgame\\feitukuaiche\\output\\imagegen\\prompts\\topdown-exploration-v2.txt",
+  "requested_aspect_ratio": "16:9",
+  "requested_size": "2K"
+}

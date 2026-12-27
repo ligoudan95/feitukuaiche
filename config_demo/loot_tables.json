@@ -1,0 +1,30 @@
+﻿{
+  "version": 1,
+  "tables": {
+    "loot_old_yard_basic": {
+      "rolls": 3,
+      "entries": [
+        {"resource_id":"scrap","min_amount":3,"max_amount":7,"weight":45},
+        {"resource_id":"mechanical_part","min_amount":1,"max_amount":3,"weight":30},
+        {"resource_id":"ammo","min_amount":8,"max_amount":18,"weight":20},
+        {"resource_id":"medical_supply","min_amount":1,"max_amount":1,"weight":5}
+      ]
+    },
+    "loot_old_yard_elite": {
+      "rolls": 2,
+      "entries": [
+        {"resource_id":"mechanical_part","min_amount":3,"max_amount":6,"weight":50},
+        {"resource_id":"electronic_part","min_amount":1,"max_amount":3,"weight":30},
+        {"resource_id":"medical_supply","min_amount":1,"max_amount":2,"weight":20}
+      ]
+    },
+    "loot_red_relay": {
+      "rolls": 4,
+      "entries": [
+        {"resource_id":"electronic_part","min_amount":2,"max_amount":5,"weight":55},
+        {"resource_id":"mechanical_part","min_amount":2,"max_amount":4,"weight":25},
+        {"resource_id":"ammo","min_amount":12,"max_amount":24,"weight":20}
+      ]
+    }
+  }
+}

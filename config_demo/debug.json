@@ -1,0 +1,15 @@
+﻿{
+  "version": 1,
+  "development_mode": true,
+  "show_config_source": true,
+  "allow_reload_config": true,
+  "commands": {
+    "add_resource_default_amount": 50,
+    "restore_train_damage_rate": 1.0,
+    "travel_event_force_cooldown_seconds": 0,
+    "show_hitboxes": false,
+    "show_navigation": false,
+    "invulnerable_player": false,
+    "unlimited_ammo": false
+  }
+}

@@ -1,0 +1,17 @@
+﻿{
+  "version": 1,
+  "actions": {
+    "move_up": ["W", "JOY_AXIS_LEFT_Y_NEGATIVE"],
+    "move_down": ["S", "JOY_AXIS_LEFT_Y_POSITIVE"],
+    "move_left": ["A", "JOY_AXIS_LEFT_X_NEGATIVE"],
+    "move_right": ["D", "JOY_AXIS_LEFT_X_POSITIVE"],
+    "aim": ["MOUSE_POSITION", "JOY_AXIS_RIGHT"],
+    "fire": ["MOUSE_BUTTON_LEFT", "JOY_BUTTON_RT"],
+    "use_skill": ["SPACE", "JOY_BUTTON_RB"],
+    "switch_companion_previous": ["Q", "JOY_BUTTON_LB"],
+    "switch_companion_next": ["E", "JOY_BUTTON_DPAD_RIGHT"],
+    "interact": ["F", "JOY_BUTTON_A"],
+    "extract": ["R", "JOY_BUTTON_Y"],
+    "pause": ["ESCAPE", "JOY_BUTTON_START"]
+  }
+}

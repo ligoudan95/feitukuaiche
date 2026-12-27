@@ -1,0 +1,8 @@
+﻿id,display_name,unit_weight,base_sell_price,stack_limit,category
+scrap,废料,0.2,2,999,material
+mechanical_part,机械零件,0.3,8,999,material
+electronic_part,电子元件,0.15,12,999,material
+medical_supply,医疗物资,0.1,10,99,consumable
+ammo,弹药,0.02,1,999,consumable
+credit,货币,0,1,999999,currency
+railway_map,铁路图纸,0.1,0,1,quest

@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://c35yv5b8tw5vb"
+
+[deps]
+
+files=["res://config_demo/enemies.display.translation", "res://config_demo/enemies.max.translation", "res://config_demo/enemies.move.translation", "res://config_demo/enemies.damage.translation", "res://config_demo/enemies.attack.translation", "res://config_demo/enemies.attack.translation", "res://config_demo/enemies.warning.translation", "res://config_demo/enemies.loot.translation"]
+
+source_file="res://config_demo/enemies.csv"
+dest_files=["res://config_demo/enemies.display.translation", "res://config_demo/enemies.max.translation", "res://config_demo/enemies.move.translation", "res://config_demo/enemies.damage.translation", "res://config_demo/enemies.attack.translation", "res://config_demo/enemies.attack.translation", "res://config_demo/enemies.warning.translation", "res://config_demo/enemies.loot.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

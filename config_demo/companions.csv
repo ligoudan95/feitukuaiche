@@ -1,0 +1,4 @@
+﻿id,display_name,combat_role,train_role,max_health,move_speed,skill_id,skill_cooldown_seconds,job_bonus_type,job_bonus_value,starting_weapon_id
+engineer_mai,麦,support,workshop,120,90,deploy_turret,18,repair_cost_multiplier,0.8,smg_basic
+scout_ren,任,scout,intel,90,110,mark_targets,14,route_risk_multiplier,0.8,rifle_basic
+medic_su,苏,medic,living,100,95,field_heal,20,heal_multiplier,1.25,shotgun_basic

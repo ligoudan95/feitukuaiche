@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://ip132u2afcat"
+
+[deps]
+
+files=["res://config_demo/train_modules.display.translation", "res://config_demo/train_modules.slot.translation", "res://config_demo/train_modules.weight.translation", "res://config_demo/train_modules.power.translation", "res://config_demo/train_modules.structure.translation", "res://config_demo/train_modules.capacity.translation", "res://config_demo/train_modules.travel.translation", "res://config_demo/train_modules.repair.translation", "res://config_demo/train_modules.repair.translation", "res://config_demo/train_modules.unlock.translation"]
+
+source_file="res://config_demo/train_modules.csv"
+dest_files=["res://config_demo/train_modules.display.translation", "res://config_demo/train_modules.slot.translation", "res://config_demo/train_modules.weight.translation", "res://config_demo/train_modules.power.translation", "res://config_demo/train_modules.structure.translation", "res://config_demo/train_modules.capacity.translation", "res://config_demo/train_modules.travel.translation", "res://config_demo/train_modules.repair.translation", "res://config_demo/train_modules.repair.translation", "res://config_demo/train_modules.unlock.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

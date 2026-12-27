@@ -1,0 +1,4 @@
+﻿id,display_name,damage,fire_interval_seconds,range_meters,magazine_size,reload_seconds,ammo_cost_per_shot,move_speed_multiplier
+smg_basic,短冲锋枪,12,0.18,14,24,1.6,1,0.95
+rifle_basic,半自动步枪,22,0.42,22,12,1.8,1,0.9
+shotgun_basic,短霰弹枪,40,0.75,9,6,2.0,1,0.92

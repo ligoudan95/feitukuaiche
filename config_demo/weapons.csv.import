@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://dau5rjgkcvob4"
+
+[deps]
+
+files=["res://config_demo/weapons.display.translation", "res://config_demo/weapons.damage.translation", "res://config_demo/weapons.fire.translation", "res://config_demo/weapons.range.translation", "res://config_demo/weapons.magazine.translation", "res://config_demo/weapons.reload.translation", "res://config_demo/weapons.ammo.translation", "res://config_demo/weapons.move.translation"]
+
+source_file="res://config_demo/weapons.csv"
+dest_files=["res://config_demo/weapons.display.translation", "res://config_demo/weapons.damage.translation", "res://config_demo/weapons.fire.translation", "res://config_demo/weapons.range.translation", "res://config_demo/weapons.magazine.translation", "res://config_demo/weapons.reload.translation", "res://config_demo/weapons.ammo.translation", "res://config_demo/weapons.move.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

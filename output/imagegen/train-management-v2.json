@@ -1,0 +1,7 @@
+{
+  "model": "nano-banana-3",
+  "provider": "一次性站点",
+  "prompt_file": "output/imagegen/prompts/train-management-v2.txt",
+  "requested_aspect_ratio": "16:9",
+  "requested_size": "2K"
+}

@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://h65if1871004"
+
+[deps]
+
+files=["res://config_demo/train_car_types.display.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.install.translation", "res://config_demo/train_car_types.power.translation", "res://config_demo/train_car_types.base.translation"]
+
+source_file="res://config_demo/train_car_types.csv"
+dest_files=["res://config_demo/train_car_types.display.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.base.translation", "res://config_demo/train_car_types.install.translation", "res://config_demo/train_car_types.power.translation", "res://config_demo/train_car_types.base.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true
