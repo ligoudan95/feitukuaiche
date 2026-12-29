@@ -76,7 +76,7 @@ res://
 | 场景 | 负责 | 不负责 |
 |---|---|---|
 | Main.tscn | 启动和自动加载 | 具体玩法 |
-| TrainHub.tscn | 火车走动、车厢交互、模块安装 | 资源规则本身 |
+| TrainHub.tscn | 横向剖面、车厢聚焦、设备与岗位交互 | 资源规则本身 |
 | WorldMap.tscn | 节点选择、路线预览 | 战斗计算 |
 | ExplorationMap.tscn | 玩家、敌人、搜刮点和撤离 | 存档写入细节 |
 | Camp.tscn | 治疗、制作、临时休息 | 任务数据定义 |
@@ -89,9 +89,11 @@ res://
 - TravelService 处理节点移动、燃料消耗、时间和事件抽取。
 - ExplorationService 处理小地图进入、搜刮带出和撤离结算。
 - CombatService 处理伤害、倒地、技能冷却和敌人状态。
-- CompanionService 处理队友岗位、伤势、信任和能力。
+- 主角与队友共享角色属性和独立装备规则。CompanionService 处理两个同行席、岗位、伤势、信任和专业能力。
 - QuestService 处理任务目标、奖励和解锁。
 - LootService 处理掉落表、搜刮权重和带出结果。
+
+敌人行为层依赖只读感知与导航快照，输出移动和攻击意图。物理层返回首次接触，战斗层结算伤害与死亡，掉落层按停靠批次预算分配。探索层是唯一的战场收益提交入口。场景节点只表现预警、交互和已裁决结果。
 
 ## 7. 数据流
 
@@ -105,7 +107,7 @@ res://
 
 TrainState 保存 engine_id、car_slots、installed_modules、external_attachments、fuel_amount、damage_by_car、total_weight_cache 和 power_used_cache。
 
-CompanionState 保存 companion_id、level、injury_state、trust_state、assigned_car_slot 和 skill_cooldowns。
+队伍状态分别记录固定主角 ID、两个同行 ID 和战斗中临时主控 ID。角色状态按角色 ID 保存生命、伤势、装备实例与成长。队友另存岗位和信任。探索期间的弹匣、技能冷却和位置按角色独立维护。
 
 MapState 保存 unlocked_nodes、visited_nodes、cleared_exploration_maps、active_events 和 route_condition_by_id。
 

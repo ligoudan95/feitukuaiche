@@ -1,0 +1,448 @@
+<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>废土驾驶列车 · 下一次出发｜方案审阅</title><style>
+*{box-sizing:border-box}html{scroll-padding-top:75px}body{margin:0;background:#f5f2e9;color:#262f2e;font:16px/1.86 'Microsoft YaHei',sans-serif}main,nav div{width:min(1060px,92%);margin:auto}nav,.demo{background:#202f30;color:#efe9db}nav{position:sticky;z-index:2;top:0}nav div,header,footer,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}nav div{height:55px;flex-wrap:nowrap;overflow:auto;white-space:nowrap}nav a{color:#f9e8c3;text-decoration:none;font-size:14px}nav b{color:#ffc479;margin-right:auto;letter-spacing:2px}h1{font-size:clamp(26px,4vw,45px);margin:44px 0 0;letter-spacing:.03em}h1+p{color:#826033}h2{margin:55px 0 20px;border-top:2px solid #365957;padding-top:16px;font-size:26px}h3{margin:34px 0 12px;font-size:20px;color:#195b59}blockquote{margin:22px 0;border-left:4px solid #c68638;padding:1px 22px;background:#f0e3c9}a{color:#146a70}table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.68}td,th{padding:12px 14px;border-bottom:1px solid #d9d4c8;vertical-align:top}td:first-child{min-width:118px;color:#254c4a;font-weight:700}th{background:#344a4a;color:#f8f4e9;text-align:left}tr:nth-child(2n){background:#ecebe2}.table{overflow:auto}code{overflow-wrap:anywhere}li{margin:10px 0}main{padding-bottom:64px}.demo{padding:20px;border-radius:6px;margin:14px 0 20px}.demo section{display:grid;grid-template-columns:2.4fr 1fr;gap:16px;align-items:center;margin:16px 0}aside{background:#142224;padding:17px;min-height:214px}aside b,.demo strong{color:#ffca7b}.demo small{color:#c8d9d3}aside p{font-size:14px;line-height:1.85;margin:8px 0}button{color:inherit;background:#344b4a;border:1px solid #66817b;border-radius:4px;padding:8px 14px;font:inherit;font-size:14px;cursor:pointer}button:hover,button[aria-pressed=true],button.action{background:#ffca7b;color:#172929}footer{justify-content:flex-start}footer button:last-child{margin-left:auto}svg{width:100%;display:block}input{accent-color:#f9b558;width:100%}.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0}.nums strong{font:700 30px/1.45 Consolas,monospace;display:block}.nums div{background:#132324;padding:12px}.demo output{color:#ffca7b;font-size:20px} @media(max-width:760px){.demo section{grid-template-columns:1fr}nav b{display:none}td,th{min-width:145px;padding:10px}aside{min-height:auto}.demo{padding:12px}.nums strong{font-size:21px}.nums div{padding:6px}footer button{padding:6px 9px}h2{font-size:22px}}@media print{nav,button,input{display:none}body{font-size:10pt}main{width:100%}tr,.demo,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}*{print-color-adjust:exact}}
+</style><nav><div><b>车组设计案　/　01</b><a href="#top">总览</a><a href="#ui">列车界面</a><a href="#growth">双线养成</a><a href="#economy">物品经济</a><a href="#calc">收支试算</a><a href="#check">验收</a></div></nav><main id="top"><h1>废土驾驶列车 · 下一次出发</h1>
+<p><strong>历史预览 V0.1　｜　基于 m1-m5-complete</strong></p>
+<p>此页保留早期编队方案和收支试算。当前采用固定主角与两名同行队友，新档油耗和经营规则请查阅<a href="../docs/DEMO系统案/README.md">V1.1 设计目录</a>。</p>
+<blockquote>
+<p>这一版希望玩家带着一个具体问题回到车上。刚才没敢去侧门，是因为没药、背包装满，还是看不清敌情？回车后做一次调整，下一趟就能试出差别。</p>
+</blockquote>
+<h2>先看三个决定</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>审阅项</th>
+<th>推荐方案</th>
+<th>玩家能看见的变化</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>界面与场景</td>
+<td>横向列车是常驻基地。选车厢办事，选地图远行，抵达后再下车</td>
+<td>搜刮回来仍能看见列车，点亮的工坊直接接住本次收益</td>
+</tr>
+<tr>
+<td>角色与火车</td>
+<td>玩家指挥整支车组。三人中选一至两人出战，队员靠装备和专长成长，火车靠设施持续扩展</td>
+<td>换队员改变这次怎么打，改列车改变以后每次能带什么、能做什么</td>
+</tr>
+<tr>
+<td>物品与经济</td>
+<td>一份列车仓库、一份小队背包、独立装备位。以灰烬站补给和旧货场往返验证收支</td>
+<td>同一批废料能出售、转成零件或留作维修，选择会改变下次准备</td>
+</tr>
+</tbody>
+</table></div>
+<p>保留首趟寻图、领奖、工坊装拆解台、开放红沙、抵达领奖与预告。新增一条可选的灰烬站往返路线，玩家可以先试用新设备，再决定是否去红沙。<strong>第二趟不设为通关条件。</strong> 本文是提案，未改动已验收规则、配置和存档。</p>
+<h2>复核结果与范围修订</h2>
+<p>上版 38 项可作为长期候选目录。直接排期有四处问题，先按下表收敛。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>发现</th>
+<th>本稿处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>页面、场景、玩法重复计数。例如购买车厢同时出现在车站、商店和改造页</td>
+<td>一个购买流程，从灰烬站或列车空位进入同一份报价。页面按玩家操作拆分，独立世界才加载场景</td>
+</tr>
+<tr>
+<td>旧案同时出现“主角带两名队友”和“至多两名队员”，还出现货厢装拆解台、通讯终端开红沙等不同口径</td>
+<td>沿用当前队伍上限、工坊槽位和拆解台开路。首版无额外主角实体，通讯终端留给后续情报</td>
+</tr>
+<tr>
+<td>把等级、天赋、车头升级、岗位、装备强化同时排进首轮，会让同一收益重复累加</td>
+<td>先做专长选择、换装、安装和供电。车头等级、随机词缀、复杂关系、动态物价、完整营地和昼夜先留在候选目录</td>
+</tr>
+<tr>
+<td>只有两条单向路，返程、补给和刷新缺少规则。当前按目的地算油耗，直接加返程会让去灰烬站的油耗为零</td>
+<td>逐条线路标基础油耗。明确返站补给、整备后刷新、低资源救援，再评估第二个完整关卡</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>原案中仍保留的后续目标</strong>包括更多小地图入口、其余车厢模块、营地、列车遭遇和精英敌人。按前期排期，红沙保持预告，列车遭遇和精英战可延后。本稿只界定下一轮先验证什么，不重写产品边界或既有里程碑。</p>
+<h2 id="ui">01　界面与场景</h2>
+<h3>1.1 玩家从哪里开始</h3>
+<p>标题页提供继续、新游戏、设置、退出。首次新游戏落在灰烬站的列车侧面。工坊亮着作业灯，麦说“这儿还缺个拆解台。”任把旧货场标在铁路图上。玩家点工坊能看到缺什么，点目标直接定位地图。首屏只突出一个建议动作。</p>
+<p><strong>列车主界面布局示例 · 旧货场撤离后，已领寻图奖励</strong></p>
+<div class="demo"><header><strong>旧货场　/　停靠</strong><span id="stats"></span></header><section><div><svg viewBox="0 0 680 279" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="灰黄山谷中的列车侧视示意，车头后挂货运厢和工坊厢"><defs><linearGradient id="sun" x2="0" y2="1"><stop stop-color="#a66044"/><stop offset="1" stop-color="#ffdb94"/></linearGradient><g id="wheel"><circle r="18" fill="#192323" stroke="#876945" stroke-width="2"/><circle r="10" fill="#51544b"/><circle r="4" fill="#c69b63"/></g><g id="car"><path d="M0 191H195V204H0Z" fill="#282f2d"/><use href="#wheel" x="24" y="215"/><use href="#wheel" x="64" y="215"/><use href="#wheel" x="133" y="215"/><use href="#wheel" x="172" y="215"/></g><pattern id="rail" width="30" height="9" patternUnits="userSpaceOnUse"><rect width="21" height="8" fill="#91633f"/></pattern></defs><rect width="680" height="279" fill="url(#sun)"/><circle cx="541" cy="65" r="38" fill="#ffdb94"/><path d="M0 112L65 80 84 88 121 56 153 72 222 58 276 109 321 91 409 128 505 84 555 102 614 67 680 83V279H0" fill="#aa6848"/><path d="M0 154L152 124 253 143 368 112 437 128 680 103V279H0" fill="#745241"/><path d="M0 202H680V279H0" fill="#4d3930"/><path d="M0 198H679M0 235H680" stroke="#252c2c" stroke-width="7"/><rect y="239" width="680" height="9" fill="url(#rail)"/><use href="#car" x="24"/><use href="#car" x="244"/><use href="#car" x="465"/><g stroke="#2a3232" stroke-width="5"><path d="M21 191L51 133H121V98H208V191Z" fill="#b26639"/><path fill="#ffd383" d="M128 109H157V139H128ZM167 109H198V139H167Z"/><path d="M113 96H217M67 132V101H85V132M34 168H108" fill="#465454"/><rect x="245" y="108" width="192" height="83" fill="#986138"/><path d="M240 105H442M263 113V187M420 113V187M285 119H398V181H285Z" fill="#41382d"/><path d="M466 191V110H657V191Z" fill="#446361"/><path d="M456 106H666M482 124H640V183H482Z" fill="#263838"/></g><path d="M293 134H337V155H293ZM341 134H390V155H341ZM293 159H390V176H293Z" fill="#c58b51"/><path d="M492 132H516V148H492ZM521 132H545V148H521ZM550 132H574V148H550Z" fill="#f4c873"/><path d="M623 109V80M614 81H632" stroke="#37302a" stroke-width="4"/><circle cx="623" cy="81" r="6" fill="#ffd376"/><g id="bench" fill="#ffc27a"><path d="M556 162H647V171H556ZM565 171H571V197H565ZM633 171H639V197H633Z"/><circle cx="601" cy="149" r="15"/><circle cx="601" cy="149" r="7" fill="#253838"/></g><g fill="#ffdfad" font-size="15" text-anchor="middle"><text x="116" y="268">车头</text><text x="342" y="268">货运厢</text><text x="560" y="268">工坊厢</text></g></svg></div><aside id="detail" aria-live="polite"></aside></section><footer><button data-view="work">工坊</button><button data-view="cargo">货运</button><button data-view="team">队伍</button><button data-view="route">铁路图</button><button id="reset">重置示例</button></footer><small>交互示意　选工坊安装拆解台，再查看铁路图。页面仅预览改造与去向，不会写入游戏。</small></div>
+<p>横向拖动查看整列车。点车厢拉近并显示内部剖面，选中设备后右侧展示用途、所需材料、供电与结果。点空白或返回先收面板，再退回列车全景。保留上次聚焦的车厢。首轮允许直接点选各岗位，车内自由走动留待后续验证。</p>
+<p>视觉沿用低饱和荒漠、锈钢和暖黄灯光。深灰底配暖白字，青绿标可交互物，金色标任务，红色标危险。锁定、停机、受损同时用图标和短句表示。改造完成后，车身外置工作台、内部设备和可用操作同时变化。</p>
+<h3>1.2 页面各自做什么</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>位置</th>
+<th>显示与操作</th>
+<th>返回与限制</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>列车基地</td>
+<td>顶栏显示地点、燃料、电力、货载和信用。车厢负责仓储、制作、维修。底栏进入队伍、仓库、日志、地图</td>
+<td>停靠时允许整备。灰烬站额外显示站台服务，旧货场显示下车入口</td>
+</tr>
+<tr>
+<td>车站服务</td>
+<td>同一侧栏切换补给、维修和购车。显示交易后余额、容量、重量和下一段油耗</td>
+<td>取消报价不改变资源。离站后不能远程交易</td>
+</tr>
+<tr>
+<td>铁路图 → 行车准备</td>
+<td>标明当前位置、连线、收益、风险和锁定原因。选路线后预览燃料、事件人选与补给缺口</td>
+<td>返回保留选线。按“发车”才扣本段油，路线途中锁编队与改造</td>
+</tr>
+<tr>
+<td>行车 → 事件</td>
+<td>列车侧景开始移动，遇断轨暂停，四种选择并列展示材料、损伤和额外油耗</td>
+<td>退出后继续待处理事件。到站回列车，铁路移动与下车探索分别确认</td>
+</tr>
+<tr>
+<td>下车准备 → 旧货场</td>
+<td>沿用上一套队伍和携行预设，指出缺少麦或工具的影响。离车后显示主控、同伴、技能、弹药、目标、负重及撤离方向</td>
+<td>在停靠点可改配。战场内只操作随身物品，暂停时冻结战斗</td>
+</tr>
+<tr>
+<td>撤离 → 结算 → 列车</td>
+<td>优先显示带回、消耗、伤势、任务差额和可做的改造。主按钮随结果变为“继续找零件”“领取奖励”或“查看工坊”</td>
+<td>结算页展示已提交结果。领取奖励另行确认。关闭后仍可在日志回看</td>
+</tr>
+</tbody>
+</table></div>
+<h3>1.3 切换与中断</h3>
+<p>应用流程管理标题、列车、铁路图和探索。站台、队伍、仓库、工坊用列车内面板，途中事件和结算占据当前操作焦点。每次只接收最上层输入，返回键按“详情 → 当前页 → 原入口”逐层退出。战斗切换时清空连续射击与移动输入。</p>
+<ul>
+<li><strong>继续游戏</strong>按存档恢复到待处理铁路事件、待查看结算或停靠列车。探索中保留入场前的整备存档，退出前说明本次未结算收获会丢失。暂不承诺战斗中原地续玩。</li>
+<li><strong>切换失败</strong>保留原场景与已提交结果。探索加载失败退回整备并释放预留物资。回车加载失败可重试，不能再次发货。存档写入失败保留内存进度，显示重试和退出风险。</li>
+<li><strong>首屏可用性目标</strong>沿用原案，让新玩家 30 秒内知道该去哪，备齐材料后 60 秒内完成安装。两项均需真人计时。</li>
+</ul>
+<h2 id="growth">02　角色与火车如何成长</h2>
+<h3>2.1 角色决定这趟的解法</h3>
+<p>玩家是车组指挥者。默认麦和任出战，队首由玩家控制，另一人跟随、避障并攻击附近威胁。切换主控后保留各自生命、弹匣、技能冷却和位置。主控倒地切至可行动同伴，存活者可以救援，全员倒地才判失败。单人出发时界面隐藏切人操作。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>人物与轮廓</th>
+<th>战场主动技能</th>
+<th>探索与事件</th>
+<th>列车岗位</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>麦 · 黄面罩、工具包</td>
+<td>在可通行位置架临时炮台，自动压制附近目标</td>
+<td>低成本抢修、无耗材开维修棚</td>
+<td>工坊降低车辆维修材料消耗</td>
+</tr>
+<tr>
+<td>任 · 长外套、望远镜</td>
+<td>标记优先目标，同伴集火，遮挡时保留短时标记</td>
+<td>入场前提示敌情和高价值路线</td>
+<td>侦察岗改善路线预警</td>
+</tr>
+<tr>
+<td>苏 · 白色医包、红臂章</td>
+<td>在选定区域恢复受伤的在场队员</td>
+<td>提高撤离后的基础恢复效果</td>
+<td>医疗岗提高车内治疗效率</td>
+</tr>
+</tbody>
+</table></div>
+<p>麦、任、苏分别使用工坊、车头观察位、居住厢医疗岗。岗位绑定设施和人，出战名单单独保存。人在车上且设施工作时才结算岗位效果，下车暂停，回来自动恢复。同一动作只取一次专业优惠。麦处理断轨直接使用事件报价，工坊维修折扣不会再乘一次。无设施时仍保留对应人物的出战能力。</p>
+<p><strong>角色页</strong>左侧显示头像、立绘与当前伤势，中间展示武器、防具、工具，右侧展示最终属性和变化来源。生命上限、移动来自人物，伤害、射程、弹匣和换弹来自武器，防具影响减伤，工具提供交互资格。换枪实时预览攻速、射程和移动变化。战斗剪影随手持武器变化，面罩、长衣和医包始终可辨。</p>
+<p><strong>成长样例</strong>　寻图领奖后解锁麦的首个专长选择。“快速架设”改善炮台部署，“材料回收”降低车内加工耗材。两者只启用一项，停靠时可免费改选。任与苏后续分别走战斗标记或路线侦察、战地救援或车内康复。首轮先验证麦的选择，另两人保留基础能力。触发条件和效果读取配置，避免反复刷箱子升级。</p>
+<p><strong>编队自由</strong>　灰烬站整备时可借用不可出售的开锁工具，占用工具位，允许任和苏一起出发。带麦可以腾出工具位，也能省断轨材料。未带两者时允许普通搜刮，任务箱显示原因，可提前撤离、在列车换上麦再进。此处放宽了现版缺麦禁止首次入场、无图纸禁止撤离的限制。</p>
+<h3>2.2 火车决定以后能做什么</h3>
+<p>车头负责牵引与燃料，首轮保持固定。侧景展示货运、工坊和一个可购买的空车位，车头单列。现有货运厢装货架，工坊自带发电。买下第三节车厢后，后续扩编位暂作预告。先让车厢功能可用，再讨论扩编价格和车头等级。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>部位</th>
+<th>首轮要兑现的收益</th>
+<th>代价与反馈</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>货运与货架</td>
+<td>仓库按全列容量汇总，货架扩大可储重量</td>
+<td>预览拆除后容量，货物及返还材料放不下则拒绝并显示差额</td>
+</tr>
+<tr>
+<td>工坊与拆解台</td>
+<td>停靠时把废料加工为机械零件，提供主线开路条件</td>
+<td>首次通电完成调试，显示可用配方和外置工作台</td>
+</tr>
+<tr>
+<td>工坊与弹药工作台</td>
+<td>把废料和零件制成弹药，减少返站采购</td>
+<td>与拆解台共用电力，切换启用无需拆机</td>
+</tr>
+<tr>
+<td>未来购车 A · 居住厢</td>
+<td>基础休养，配医疗床可提高治疗效率</td>
+<td>更适合频繁受伤的队伍。先预览医疗床与工坊的电力冲突</td>
+</tr>
+<tr>
+<td>未来购车 B · 动力厢</td>
+<td>扩大发电量，支持多台设备同时工作</td>
+<td>车身更重，预览油耗变化。先验证是否值得付费再开放购买</td>
+</tr>
+</tbody>
+</table></div>
+<p>首轮购车先开放现有货运厢追加购买，验证报价、扣费、挂接、存档和超载保护。居住和动力作为下一批候选，未开放项只给明确预告。其他模块按加工、医疗、情报、防御分批接入，避免出现可付费但没有效果的设备。</p>
+<p><strong>容量还需校准</strong>　按现有表相加，初始仓容为 80 + 30 + 30 = 140，开局物资仅重 6.9。即使四箱全取，单次新增总重也只有 4.3，短流程很难需要第二节货厢。首轮将追加购车保留为可测试功能，先用满载样本验证，暂不作为推荐消费。让小队背包承担当趟取舍压力，后续用大件回收物验证扩仓价值。动力厢同样要等出现持续供电的医疗或情报设施后再推给玩家。</p>
+<p><strong>供电例子</strong>　现有工坊供电 5，拆解台和弹药台分别需 4。允许两台都装。申请开启第二台时显示“需要 8，当前供电 5。暂停拆解台后可制弹”。确认后一次切换，取消保持原状。停机不退材料。基础行车、仓库和应急服务不依赖加工电力。</p>
+<p><strong>开路规则</strong>　沿用寻图领奖、工坊安装拆解台、在旧货场开放红沙三步。首次开路要求拆解台通电调试成功。开路记录永久保留，发往红沙仍需装着拆解台，允许临时停机。拆除预览说明影响和重装成本。抵达红沙后仍按原流程领奖、看预告，暂不制作红沙战斗图。</p>
+<p><strong>损伤与恢复</strong>　先保留断轨造成的车况损失，增加材料维修入口。受损降低加工效率，严重时停机，基础工坊能手动修复，车站可代修。涉及关键功能失效前必须有无需该功能的恢复途径。首轮无计时队列，点击加工按预览即时完成。</p>
+<h2 id="economy">03　物品如何流转，钱从哪里来</h2>
+<h3>3.1 每件东西只有一个归属</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>存放位置</th>
+<th>规则</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>公共账户、油箱、任务栏</td>
+<td>信用进账户，买油直入油箱，铁路图纸独立保管。三者不占背包，图纸不交易、不拆解、不重复发放</td>
+</tr>
+<tr>
+<td>列车仓库</td>
+<td>普通物资按类型堆叠，备用装备有独立编号。可用数量扣除整备预留。车载总量与堆叠上限同时校验</td>
+</tr>
+<tr>
+<td>角色装备位</td>
+<td>武器、防具、工具各自归属具体角色。换装交换位置，保留原物品。初始武器和借用工具不可变卖套利</td>
+</tr>
+<tr>
+<td>小队共享背包</td>
+<td>进入探索时从仓库转入选定弹药和药品。拾取先入包，按重量取舍。装填从包内移至各自弹匣，子弹射出才算消耗</td>
+</tr>
+<tr>
+<td>当次待带出物</td>
+<td>区分带入和拾取来源。同类合并显示、后台保留来源。拾取的弹药和药品可当场使用，先消耗带入部分</td>
+</tr>
+</tbody>
+</table></div>
+<p>整备页提供“沿用上次”和“按现有补齐”。不要求逐人分子弹。返回时弹匣余弹统一卸回仓库，避免下次整备重复计入。角色装备随人保存，已出战装备和随身物品在列车运输重量中只计算一次。</p>
+<ul>
+<li><strong>成功或提前撤离</strong>带回剩余物资，未完成目标继续追踪。预留带入物归还空间。若战利品入库超限，在安全结算页选择保留或放弃，保留任务栏和原有装备。确认前不写永久收益，重新打开沿用相同候选。</li>
+<li><strong>倒地</strong>保留任务图纸、已穿装备和带入剩余物，已使用弹药与药品照常消耗。按配置损失部分新拾普通物资，结算预览列明保留与损失。现版倒地只保留新拾图纸，这项属于拟议调整。伤员能回车基础恢复，医疗品可额外恢复生命，保留可行动人选。</li>
+<li><strong>拾取与刷新</strong>同一次停靠已领的容器、已击败敌人保持记录。提交结算后已取物即使损失也不回箱。任务图纸唯一。从灰烬站再次实际发车前往旧货场才生成新一轮普通物资与敌人，重开界面、换人和读档均不刷新。首轮固定关键箱，重复远行使用普通掉落表，保留必要材料保底，首轮固定弹药箱不随往返原样复生。</li>
+</ul>
+<h3>3.2 资源的去向</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>资源</th>
+<th>可持续来源</th>
+<th>玩家要做的选择</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>信用</td>
+<td>首次任务奖励、返站出售余货</td>
+<td>加油、补弹、治疗、买车厢、装设备</td>
+</tr>
+<tr>
+<td>燃料</td>
+<td>灰烬站购买、紧急拖回</td>
+<td>原路返回补给、直接开往红沙、承担绕路成本</td>
+</tr>
+<tr>
+<td>废料</td>
+<td>货场普通箱、低值物资回收</td>
+<td>卖钱、维修、加工零件、制弹</td>
+</tr>
+<tr>
+<td>机械零件</td>
+<td>货架箱、维修棚、加工、站台采购</td>
+<td>抢修、安装、制弹，或留足寻图条件</td>
+</tr>
+<tr>
+<td>电子元件</td>
+<td>侧门高价值箱、红沙领奖</td>
+<td>出售换现金或留作后续情报设备材料</td>
+</tr>
+<tr>
+<td>弹药、医疗物资</td>
+<td>搜刮和站台购买，弹药也能自制</td>
+<td>多带提高容错，少带留出更多拾取空间</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>交易原则</strong>　首轮用固定收购价和采购价，价格、配方、最低补给、损失率、重量都由配置管理。批量出售默认排除任务所需、已预留和在用物资。出售或加工会使任务退回未完成时，先显示明确差额。首次装拆解台前，非必要消费需预留安装所需的信用、废料、零件和一个可用工坊槽，提示预留原因。断轨主线开销不受此限制。旧档已经用完时可回站补齐。</p>
+<p><strong>返程保障</strong>　增设旧货场到灰烬站的反向铁路，首次断轨处理后该教学事件不重复。按线路基础油耗和列车重量预览去程与返程，货物计重后重新报价，向上取整。返程不够油时明确预警。实在没油可呼叫拖车回灰烬站，优先从本趟剩余普通货物抵扣拖车费，缺额记入下批普通货物的售款，救援欠费封顶且不阻止发车，保留任务品、装备与历史库存。拖回本身不刷新货场。全空时可借一趟救援车票和绑定基础物资，限灰烬站与旧货场，缺口补足、不可叠加、禁止转卖与加工，返站收回余量。救援趟普通战利品优先抵扣救援成本，避免免费刷钱。任务品及推进主线必需的材料优先保留。</p>
+<h3>3.3 两趟行程的账怎么算</h3>
+<p><strong>首趟对照现行配置</strong>　下表沿用当前油耗算法，不提前加入货物重量。出发前信用 300、燃料 30、废料 18、机械零件 6。列车重 74，去旧货场用油 5。假定不在途中另行消费材料。维修棚出图纸和 4 个零件，货架再给 4 个。任务要求库存至少 8 个零件，领奖不扣这 8 个。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>断轨选择</th>
+<th style="text-align:right">处理后零件</th>
+<th style="text-align:right">只开维修棚</th>
+<th style="text-align:right">再开货架箱</th>
+<th style="text-align:right">两箱后装台剩余零件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>直接支付</td>
+<td style="text-align:right">2</td>
+<td style="text-align:right">6，差 2</td>
+<td style="text-align:right">10</td>
+<td style="text-align:right">7</td>
+</tr>
+<tr>
+<td>麦抢修</td>
+<td style="text-align:right">4</td>
+<td style="text-align:right">8，达标</td>
+<td style="text-align:right">12</td>
+<td style="text-align:right">9</td>
+</tr>
+<tr>
+<td>寻找替代件</td>
+<td style="text-align:right">6</td>
+<td style="text-align:right">10，车况受损</td>
+<td style="text-align:right">14</td>
+<td style="text-align:right">11</td>
+</tr>
+<tr>
+<td>绕路</td>
+<td style="text-align:right">6</td>
+<td style="text-align:right">10，多耗 3 油</td>
+<td style="text-align:right">14</td>
+<td style="text-align:right">11</td>
+</tr>
+</tbody>
+</table></div>
+<p>选麦抢修，只取维修棚即可领奖。信用变为 420。安装拆解台花 40 信用、5 废料、3 零件，剩 <strong>380 信用、13 废料、5 零件、25 燃料</strong>。车重变 80，按原算法去红沙需 9 油。此时给出两个去向，直接发车，或返回灰烬站试一次新循环。</p>
+<p><strong>第二趟试算，以下新增报价只供审阅</strong>　沿用上面存档。先从旧货场返回灰烬站，这次转场单算。下表按稳定运营的一轮“灰烬站 → 旧货场 → 灰烬站”核算，去回各耗 5 油，补油每单位 3 信用，买弹每发 2 信用。沿用当前资源表基础售价。假设保底可带出 4 废料、8 零件，消耗 12 发弹，未捡弹、未受伤。为单独检验收支，暂不计首次奖励和额外高价值掉落。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>项目</th>
+<th style="text-align:right">信用变化</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>补足一趟往返用油</td>
+<td style="text-align:right">−30</td>
+<td>10 单位 × 3</td>
+</tr>
+<tr>
+<td>买回打掉的弹药</td>
+<td style="text-align:right">−24</td>
+<td>12 发 × 2</td>
+</tr>
+<tr>
+<td>卖掉本趟普通材料</td>
+<td style="text-align:right">+72</td>
+<td>4 废料 × 2，加 8 零件 × 8</td>
+</tr>
+<tr>
+<td>普通一趟净额</td>
+<td style="text-align:right"><strong>+18</strong></td>
+<td>多消耗 9 发就打平，受伤或绕行还要再扣</td>
+</tr>
+</tbody>
+</table></div>
+<div id="calc" class="demo"><header><label for="shots">试算每趟消耗的子弹</label><output id="used" for="shots"></output></header><input type="range" min="0" max="40" step="1" value="12" id="shots"><div class="nums"><div>全买弹<strong id="plain"></strong></div><div>先制 8 发<strong id="craft"></strong></div><div>现金差额<strong id="gap"></strong></div></div><small id="extra"></small></div><p><strong>具体改造选择</strong>　若试用“4 废料 → 1 零件”和“1 零件 → 8 发弹”，在回到灰烬站后，可把同一批货先加工再制弹，余下 8 零件卖 64，另买 4 发用 8，扣油后净得 <strong>26</strong>。前提是已买弹药台且分时供电。按当前安装费用 35 信用、4 废料、3 零件折算，投入价值 67，按每趟多留 8 约需 9 趟回本。<strong>对短 DEMO 来说回报过慢</strong>，首版建议在首次调试拆解台时开放一次制弹试用，消耗同样材料，由工坊临时切换工序，试用弹不可出售，展示真实节省。长期价格待实测。完成试用不自动发放永久设备。</p>
+<p>检验交易时同时检查买入、加工、出售与拆除返还。上述示例中，单个零件卖 8，制出的 8 发弹也只卖 8。采购价应高于对应收购价，禁止仅靠站内循环赚取差价。新增报价、配方和保底数量未写入项目，实施时归入统一配置。</p>
+<h2 id="check">04　实施边界与验收</h2>
+<h3>先后顺序</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>顺序</th>
+<th>可交给玩家的内容</th>
+<th>通过条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A　先拆界面和切换</td>
+<td>标题、列车侧景、铁路图、准备、事件、探索、结算。先接现有规则</td>
+<td>老流程从新游戏、断轨续玩、撤离续玩都能到红沙，不改变奖励和燃料</td>
+</tr>
+<tr>
+<td>B　再接人物和携行</td>
+<td>独立生命与武器、切换、跟随、三个基础技能、工具替代、统一背包和掉落归属</td>
+<td>麦任与任苏都能寻图。切人、换装、倒地、满仓均不丢失或复制物品</td>
+</tr>
+<tr>
+<td>C　再验证第二趟</td>
+<td>工坊加工、分时供电、站台交易、往返与救援、专长试选、追加货厢</td>
+<td>完成一次不靠新任务奖励的往返，能说清改造如何影响下一次消耗，也能按原路径直接前往红沙</td>
+</tr>
+</tbody>
+</table></div>
+<h3>配置和存档</h3>
+<ul>
+<li>沿用 <code>initial_state.json</code>、<code>companions.csv</code>、<code>weapons.csv</code>、<code>train_car_types.csv</code>、<code>train_modules.csv</code>、<code>resources.csv</code>、<code>maps.csv</code> 及现有路线、任务、事件、探索与掉落配置。新增技能、专长、物品、配方、站台商品和救援规则。线路接管基础油耗后，移除原目的地的重复定价来源。</li>
+<li>定义用稳定 ID，实物、车厢、行程和结算有独立实例编号。集中检查引用、合法槽位、必填字段、物品归属、价格和配方循环。新地点的入口、任务指引与刷新条件从配置读取。</li>
+<li>拆开停靠地点、当前页面、待办事件、待选入库清单和已提交结算。界面只请求预览与确认。发车、事件、交易、安装、生产、撤离、领奖逐项用独立操作编号提交。校验当前版本和全部成本，整笔成功后记录结果，重试返回原结果。预览、翻页和播放动画不扣费。</li>
+<li>现存档结构与内容版本均为 2。升级时分别声明新版本，保留原档备份。旧共享生命按比例映射到原队首，其他成员按个人上限初始化。车厢保留顺序、模块与车况，超额用电设备暂时停机。已开红沙沿用进度，待处理断轨保留原扣油记录。迁移失败回退旧档，禁止自动覆盖。</li>
+</ul>
+<h3>建议验收脚本</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>预期结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>新游戏选麦抢修，开维修棚，撤离、领奖、装台、开红沙，点击两次领取</td>
+<td>仅取维修棚，首次安装后的余额与首趟示例一致，重复操作只返回已完成结果</td>
+</tr>
+<tr>
+<td>直接支付修轨，只拿图纸箱就到撤离点</td>
+<td>提示差 2 个零件，指出货架箱。可继续找或先回车，返场已开箱保持空</td>
+</tr>
+<tr>
+<td>任苏出发，分别验证带工具与不带工具，切换主控再换回</td>
+<td>工具能开锁，缺工具有回车方案。生命、弹匣、技能冷却不串人</td>
+</tr>
+<tr>
+<td>工坊装两台，切换供电，来回查看工坊与地图</td>
+<td>不超供电，不重复扣费。停机和拆除给出不同提示</td>
+</tr>
+<tr>
+<td>拾取后超载、倒地、撤离过程中重试保存</td>
+<td>图纸保留，带入余物和新增物分开结算，重试不重复入库</td>
+</tr>
+<tr>
+<td>旧货场返回灰烬站，补给后再次进入，再模拟空油、空钱、空弹</td>
+<td>返程扣油，普通内容按规则更新。救援可恢复游玩，连续呼叫不能囤货</td>
+</tr>
+<tr>
+<td>加载旧版断轨档、装台档和红沙领奖档</td>
+<td>不重复支付、不吞设备、不重新开放已领任务</td>
+</tr>
+</tbody>
+</table></div>
+<p>以上为后续验收方案。本次只核对现有资料和账例。新手找入口速度、切人操作、首次改造的吸引力、真实弹耗、满载频率和返程意愿需要真人试玩。</p>
+<h3>请优先审阅</h3>
+<ol>
+<li><strong>基地表现</strong>　是否接受横向剖面点选车厢，首轮暂缓车内自由走动？这决定场景资产、角色动画和交互工作量。</li>
+<li><strong>队伍身份</strong>　是否接受车组指挥视角和总人数最多两人？若需要固定主角加两名队友，需一起调整战斗密度、队伍栏和装备供给。</li>
+<li><strong>经营深度</strong>　是否接受红沙前增加自选返站，同时保留首趟直达？若试玩只走直达路线，优先改进工坊的即时收益，再增加地图内容。</li>
+</ol>
+<p>依据可对照 前期验收记录、核心循环、火车、队友、内容排期 与 现有配置。</p>
+</main>
+<script>
+const $=s=>document.getElementById(s);let on=false,loan=false;
+function panel(t){let a=on?'已调试 · 供电中':'待安装',i=on?5:8,d=on?13:18;let p={work:['工坊车厢 · '+a,on?'拆解台已就位。外置工作台已展开。<br>新配方　4 废料 → 1 零件<br>可以开通红沙，也可回站补给。':'信用　420 → 380<br>废料　18 → 13<br>零件　8 → 5<br>用电　0 → 4 ／ 5',on?'查看去向':'安装并启用'],cargo:['货运厢 · 货架','废料　'+d+'　·　零件　'+i+'<br>货架提供额外容量。拆除前先检查剩余空间。','查看工坊'],team:['出战　麦 ＋ 任','麦　｜　炮台与抢修<br>任　｜　标记与侦察<br>苏　｜　候补，可提供治疗<br>换下麦时建议携带工具。','查看工坊'],route:['下一次出发','灰烬站　约 5 油 · 补给、交易<br>红沙中继站　'+(on?'9 油 · 可以开放':'锁定 · 先安装拆解台')+'<br>返站为自选路线。','查看工坊']}[t];$('detail').innerHTML='<b>'+p[0]+'</b><p>'+p[1]+'</p><button class="action">'+p[2]+'</button>';$('detail').querySelector('button').onclick=()=>{if(t==='work'&&on)return panel('route');if(t==='work')on=true;panel('work')};$('bench').style.visibility=on?'visible':'hidden';$('stats').textContent='燃料 25　 电力 '+(on?4:0)+' / 5　 信用 '+(on?380:420);document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(t===b.dataset.view)))}
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>panel(b.dataset.view));$('reset').onclick=()=>{on=false;panel('work')};panel('work');function calc(){let n=+$('shots').value;let x=42-2*n,y=34-2*Math.max(n-8,0);$('used').textContent=n+' 发';for(let [id,v] of [['plain',x],['craft',y],['gap',y-x]])$(id).textContent=(v>0?'+':'')+v;$('extra').textContent=(n<8?'制弹后余下 '+(8-n)+' 发留用，不折现。':'制弹后仍需买 '+(n-8)+' 发。')+' 仅计算本轮现金，不计设备购置。'}$('shots').oninput=calc;calc();</script></html>
