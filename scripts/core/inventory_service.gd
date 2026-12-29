@@ -28,6 +28,18 @@ func add(resource_id: String, amount: int) -> Dictionary:
     state["inventory"][resource_id] = get_amount(resource_id) + amount
     return {"ok": true, "resource_id": resource_id, "amount": amount, "new_amount": get_amount(resource_id)}
 
+# Check the whole deposit before publishing any changes.
+func deposit(amounts: Dictionary) -> Dictionary:
+    var updated: Dictionary = state.inventory.duplicate()
+    for id in amounts:
+        var delta := int(amounts[id])
+        if delta < 0 or not can_change(id, delta):
+            var label: String = registry.get_row("resources", id).get("display_name", id)
+            return {"ok": false, "error": "%s 无法入库，请检查堆叠上限" % label}
+        updated[id] = get_amount(id) + delta
+    state.inventory = updated
+    return {"ok": true}
+
 func spend(resource_id: String, amount: int) -> Dictionary:
     if amount < 0 or not can_change(resource_id, -amount):
         return {"ok": false, "error": "资源不足", "resource_id": resource_id}

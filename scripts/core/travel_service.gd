@@ -40,8 +40,10 @@ func preview_route(destination_id: String) -> Dictionary:
     var route: Dictionary = _find_route(get_current_node_id(), destination_id)
     if route.is_empty():
         return {"ok": false, "error": "当前节点没有通往该目的地的路线"}
+    if not state.unlocked_nodes.has(destination_id):
+        return {"ok": false, "error": "路线尚未开放"}
     var requirement := String(destination.get("required_module_id", ""))
-    var has_requirement := requirement.is_empty() or _has_installed_module(requirement)
+    var has_requirement := requirement.is_empty() or has_installed_module(requirement)
     var fuel_cost := _calculate_fuel_cost(destination)
     var event_id := String(route.get("event_id", ""))
     return {
@@ -60,6 +62,8 @@ func preview_route(destination_id: String) -> Dictionary:
     }
 
 func start_travel(destination_id: String) -> Dictionary:
+    if not state.get("exploration", {}).is_empty():
+        return {"ok": false, "error": "探索中不能出发"}
     var preview: Dictionary = preview_route(destination_id)
     if not preview.get("ok", false):
         return preview
@@ -154,6 +158,20 @@ func _complete_travel(result: Dictionary) -> void:
     state["last_travel_event"] = result.duplicate(true)
     state["pending_travel"] = {}
 
+func unlock_check(destination_id: String) -> Dictionary:
+    var destination: Dictionary = registry.get_row("maps", destination_id)
+    if destination.is_empty() or _find_route(get_current_node_id(), destination_id).is_empty():
+        return {"ok": false, "error": "请先抵达旧货场"}
+    if not state.pending_travel.is_empty() or not state.get("exploration", {}).is_empty():
+        return {"ok": false, "error": "请先返回火车"}
+    var quest_id := String(destination.unlock_quest_id)
+    if quest_id.is_empty() or state.quests.get(quest_id, {}).get("status") != "claimed":
+        return {"ok": false, "error": "请先领取旧货场任务奖励"}
+    var module_id := String(destination.required_module_id)
+    if not module_id.is_empty() and not has_installed_module(module_id):
+        return {"ok": false, "error": "请在工坊车厢安装%s" % registry.get_row("train_modules", module_id).display_name}
+    return {"ok": true}
+
 func _find_route(from_node: String, to_node: String) -> Dictionary:
     for route_id in registry.get_document("routes").get("routes", {}):
         var route: Dictionary = registry.get_document("routes")["routes"][route_id]
@@ -172,7 +190,7 @@ func _calculate_fuel_cost(destination: Dictionary) -> int:
     var weight_multiplier: float = 1.0 + float(train_summary.get("total_weight", 0.0)) / weight_reference * weight_rate
     return int(ceil(base_cost * weight_multiplier))
 
-func _has_installed_module(module_id: String) -> bool:
+func has_installed_module(module_id: String) -> bool:
     for car in state.get("train", {}).get("cars", []):
         if car.get("installed_modules", []).has(module_id):
             return true

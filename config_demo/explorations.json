@@ -1,0 +1,50 @@
+{
+  "version": 2,
+  "maps": {
+    "old_yard": {
+      "display_name": "旧货场",
+      "width": 960,
+      "height": 540,
+      "spawn": {"x": 110, "y": 270},
+      "extraction": {"x": 110, "y": 270, "radius": 48},
+      "scout_hint": "任　入口有劫掠者，侧门有猎犬。图纸在东南维修棚。",
+      "objective_resource_id": "railway_map",
+      "objective_container_id": "repair_locked",
+      "containers": [
+        {
+          "id": "entrance_crate",
+          "display_name": "入口补给箱",
+          "position": {"x": 260, "y": 180},
+          "requires_companion_id": "",
+          "rewards": {"scrap": 4, "ammo": 12}
+        },
+        {
+          "id": "shelf_crate",
+          "display_name": "货架箱",
+          "position": {"x": 520, "y": 180},
+          "requires_companion_id": "",
+          "rewards": {"mechanical_part": 4, "medical_supply": 1}
+        },
+        {
+          "id": "repair_locked",
+          "display_name": "维修棚锁定容器",
+          "position": {"x": 760, "y": 360},
+          "requires_companion_id": "engineer_mai",
+          "rewards": {"railway_map": 1, "mechanical_part": 4}
+        },
+        {
+          "id": "side_high_value",
+          "display_name": "侧门高价值箱",
+          "position": {"x": 760, "y": 150},
+          "requires_companion_id": "",
+          "rewards": {"electronic_part": 2, "ammo": 18}
+        }
+      ],
+      "enemies": [
+        {"id": "raider_entrance", "enemy_id": "raider", "position": {"x": 410, "y": 270}},
+        {"id": "raider_shelf", "enemy_id": "raider", "position": {"x": 620, "y": 220}},
+        {"id": "hound_side", "enemy_id": "hound", "position": {"x": 700, "y": 150}}
+      ]
+    }
+  }
+}

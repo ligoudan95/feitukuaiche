@@ -15,7 +15,7 @@ def read_json(name):
 def test_m1_config_files_are_parseable():
     for name in ["resources.csv", "train_car_types.csv", "train_modules.csv"]:
         assert read_csv(name)
-    assert read_json("initial_state.json")["version"] == 1
+    assert read_json("initial_state.json")["version"] == 2
 
 def test_m1_ids_are_unique_and_initial_state_references_exist():
     resources = read_csv("resources.csv")
@@ -57,3 +57,40 @@ def test_m1_install_and_remove_rule_without_engine_dependency():
     for key, value in refund.items():
         inventory[key] += value
     assert inventory == {"credit": 280, "scrap": 15, "mechanical_part": 4}
+
+
+def test_m4_route_and_rewards_are_reachable():
+    initial = read_json("initial_state.json")["state"]
+    quests = read_json("quests.json")["quests"]
+    departure = quests["quest_departure"]
+    relay = next(row for row in read_csv("maps.csv") if row["id"] == "red_relay")
+    module = relay["required_module_id"]
+    assert relay["unlock_quest_id"] == "quest_departure"
+    assert module == "disassembly_bench" and module not in initial["unlocked_modules"]
+    assert {"type": "unlock_module", "target_id": module} in departure["rewards"]
+    assert "quest_red_relay" in departure["unlocks"]
+    assert relay["id"] not in initial["unlocked_nodes"]
+    yard = read_json("explorations.json")["maps"]["old_yard"]
+    boxes = {box["id"]: box for box in yard["containers"]}
+    locked = boxes[yard["objective_container_id"]]
+    options = read_json("events.json")["events"]["broken_rail"]["options"]
+    for option in options:
+        inventory = initial["inventory"].copy()
+        for cost in option["costs"]:
+            inventory[cost["resource_id"]] -= cost["amount"]
+        for box in [locked, boxes["shelf_crate"]]:
+            for key, value in box["rewards"].items():
+                inventory[key] += value
+        for goal in departure["objectives"]:
+            if goal["type"] == "obtain_resource":
+                assert inventory[goal["target_id"]] >= goal["amount"]
+
+
+def test_config_reject_duplicate_json_ids():
+    def unique(pairs):
+        result = dict(pairs)
+        assert len(result) == len(pairs), f"Duplicate key in {path.name}: {[key for key, _ in pairs]}"
+        return result
+
+    for path in CONFIG.glob("*.json"):
+        json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)

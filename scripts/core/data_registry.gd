@@ -2,7 +2,7 @@ extends RefCounted
 
 const CONFIG_ROOT := "res://config_demo/"
 const CSV_FILES := ["resources", "train_car_types", "train_modules", "companions", "weapons", "enemies", "maps"]
-const JSON_FILES := ["initial_state", "loot_tables", "quests", "events", "routes", "input_actions", "debug"]
+const JSON_FILES := ["initial_state", "loot_tables", "quests", "events", "routes", "explorations", "input_actions", "debug"]
 
 var tables: Dictionary = {}
 var documents: Dictionary = {}
@@ -17,6 +17,7 @@ func load_all() -> bool:
     for document_name in JSON_FILES:
         _load_json(document_name)
     _validate_m1_contract()
+    _validate_m4_contract()
     return errors.is_empty()
 
 func get_row(table_name: String, row_id: String) -> Dictionary:
@@ -129,6 +130,23 @@ func _validate_m1_contract() -> void:
                 var resource_id: String = cost.get("resource_id", "")
                 if not tables.get("resources", {}).has(resource_id):
                     errors.append("events.%s option %s references missing resource %s" % [event_id, option.get("id", ""), resource_id])
+    if not documents.has("explorations"):
+        errors.append("M3 required document explorations is missing")
+    else:
+        for map_id in documents["explorations"].get("maps", {}):
+            var exploration_map: Dictionary = documents["explorations"]["maps"][map_id]
+            if not tables.get("maps", {}).has(map_id):
+                errors.append("explorations.%s references missing map %s" % [map_id, map_id])
+            for container in exploration_map.get("containers", []):
+                for resource_id in container.get("rewards", {}):
+                    if not tables.get("resources", {}).has(resource_id):
+                        errors.append("explorations.%s container %s references missing resource %s" % [map_id, container.get("id", ""), resource_id])
+                var required_companion: String = container.get("requires_companion_id", "")
+                if not required_companion.is_empty() and not tables.get("companions", {}).has(required_companion):
+                    errors.append("explorations.%s container %s requires missing companion %s" % [map_id, container.get("id", ""), required_companion])
+            for enemy in exploration_map.get("enemies", []):
+                if not tables.get("enemies", {}).has(enemy.get("enemy_id", "")):
+                    errors.append("explorations.%s enemy %s references missing enemy %s" % [map_id, enemy.get("id", ""), enemy.get("enemy_id", "")])
     for row_id in tables.get("train_car_types", {}):
         var row: Dictionary = tables["train_car_types"][row_id]
         for field in ["base_structure", "base_weight", "base_capacity", "install_slots", "power_output", "base_cost_credit"]:
@@ -144,3 +162,146 @@ func _is_number(value: Variant) -> bool:
     if value is int or value is float:
         return true
     return value is String and not value.is_empty() and value.is_valid_float()
+
+func party_error(ids: Variant) -> String:
+    if not ids is Array or ids.is_empty():
+        return "至少保留一名队友"
+    var limit := int(get_document("initial_state").party.max_active)
+    if ids.size() > limit:
+        return "最多出战 %d 人，请先让一名队友休整" % limit
+    var seen := {}
+    for id in ids:
+        if not get_table("companions").has(id) or seen.has(id):
+            return "无效或重复的队友 %s" % str(id)
+        seen[id] = true
+    return ""
+
+func _positive_integer(value: Variant) -> bool:
+    return (value is int or value is float) and value > 0 and value == floor(value)
+
+func _validate_m4_contract() -> void:
+    var doc := get_document("initial_state")
+    var initial: Dictionary = doc.get("state", {})
+    if doc.get("version") != 2 or initial.get("content_version") != 2:
+        errors.append("initial_state.json.version / state.content_version expected 2")
+    for name in ["quests", "explorations"]:
+        if get_document(name).get("version") != 2:
+            errors.append("%s.json.version expected 2" % name)
+    if not doc.get("party") is Dictionary:
+        errors.append("initial_state.json.party missing or invalid")
+        return
+    var party: Dictionary = doc.party
+    for field in ["max_active", "max_health", "extraction_heal"]:
+        if not _positive_integer(party.get(field)):
+            errors.append("initial_state.json.party.%s must be a positive integer" % field)
+    if _positive_integer(party.get("max_active")):
+        var reason := party_error(initial.get("active_companions"))
+        if not reason.is_empty():
+            errors.append("initial_state.json.state.active_companions " + reason)
+    for id in get_table("companions"):
+        var row := get_row("companions", id)
+        for field in ["display_name", "combat_role", "job_bonus_type"]:
+            if row.get(field, "").is_empty():
+                errors.append("companions.csv.%s.%s missing" % [id, field])
+        for field in ["job_bonus_value", "move_speed", "max_health"]:
+            if not _is_number(row.get(field)) or float(row[field]) <= 0:
+                errors.append("companions.csv.%s.%s must be positive" % [id, field])
+        if not get_table("weapons").has(row.get("starting_weapon_id")):
+            errors.append("companions.csv.%s.starting_weapon_id invalid" % id)
+    if not get_document("quests").get("quests") is Dictionary:
+        errors.append("quests.json.quests missing or invalid")
+        return
+    var quests: Dictionary = get_document("quests").quests
+    for id in ["quest_departure", "quest_red_relay"]:
+        if not quests.has(id):
+            errors.append("quests.json.quests.%s missing" % id)
+    for id in quests:
+        var prefix := "quests.json.quests.%s" % id
+        if String(id).is_empty() or not quests[id] is Dictionary:
+            errors.append(prefix + " invalid quest")
+            continue
+        var quest: Dictionary = quests[id]
+        for key in ["display_name", "title_text_id"]:
+            if not quest.get(key) is String or quest[key].strip_edges().is_empty():
+                errors.append(prefix + "." + key + " missing")
+        for key in ["objectives", "rewards"]:
+            if not quest.get(key) is Array or quest[key].is_empty():
+                errors.append(prefix + "." + key + " missing")
+                continue
+            for i in quest[key].size():
+                _validate_quest_item(quest[key][i], key, "%s.%s[%d]" % [prefix, key, i])
+        if not quest.get("unlocks") is Array:
+            errors.append(prefix + ".unlocks missing")
+            continue
+        for target in quest.unlocks:
+            if not quests.has(target) or target == id or quest.unlocks.count(target) != 1:
+                errors.append("%s.unlocks invalid %s" % [prefix, target])
+    var starting: Variant = initial.get("quests")
+    if not starting is Dictionary or starting.get("quest_departure") != {"status": "active"} or starting.has("quest_red_relay"):
+        errors.append("initial_state.json.state.quests expected active quest_departure")
+    var relay := get_row("maps", "red_relay")
+    if relay.get("unlock_quest_id") != "quest_departure":
+        errors.append("maps.csv.red_relay.unlock_quest_id expected quest_departure")
+    if initial.get("unlocked_nodes", []).has("red_relay") or initial.get("unlocked_modules", []).has(relay.get("required_module_id")):
+        errors.append("initial_state.json.state.unlocked_nodes / unlocked_modules bypass quest_departure")
+    if quests.get("quest_departure") is Dictionary:
+        var departure: Dictionary = quests.quest_departure
+        if not departure.get("unlocks") is Array or not departure.unlocks.has("quest_red_relay"):
+            errors.append("quests.json.quests.quest_departure.unlocks missing quest_red_relay")
+        var grants_bench := false
+        if departure.get("rewards") is Array:
+            for reward in departure.rewards:
+                if reward is Dictionary and reward.get("type") == "unlock_module" and reward.get("target_id") == relay.get("required_module_id"):
+                    grants_bench = true
+        if not grants_bench:
+            errors.append("quests.json.quests.quest_departure.rewards must grant maps.csv.red_relay.required_module_id")
+    if starting is Dictionary:
+        for id in starting:
+            if not quests.has(id):
+                errors.append("initial_state.json.state.quests.%s invalid" % id)
+    for table in ["maps", "train_modules"]:
+        for id in get_table(table):
+            var row := get_row(table, id)
+            if row.get("unlock_quest_id", "") != "" and not quests.has(row.unlock_quest_id):
+                errors.append("%s.csv.%s.unlock_quest_id invalid" % [table, id])
+            var module_id: String = row.get("required_module_id", "")
+            if module_id != "" and not get_table("train_modules").has(module_id):
+                errors.append("maps.csv.%s.required_module_id invalid" % id)
+    for field in ["unlock_quest_id", "required_module_id"]:
+        if get_row("maps", "red_relay").get(field, "").is_empty():
+            errors.append("maps.csv.red_relay.%s missing" % field)
+    for id in get_document("explorations").get("maps", {}):
+        var info: Dictionary = get_document("explorations").maps[id]
+        if not info.get("scout_hint") is String or info.scout_hint.strip_edges().is_empty():
+            errors.append("explorations.json.maps.%s.scout_hint missing" % id)
+        var objective: String = info.get("objective_resource_id", "")
+        if get_row("resources", objective).get("category") != "quest":
+            errors.append("explorations.json.maps.%s.objective_resource_id invalid" % id)
+        var found := false
+        var seen := {}
+        for box in info.get("containers", []):
+            var key: String = box.get("id", "")
+            if key.is_empty() or seen.has(key):
+                errors.append("explorations.json.maps.%s.containers.id invalid %s" % [id, key])
+            seen[key] = true
+            if key == info.get("objective_container_id") and _positive_integer(box.get("rewards", {}).get(objective)):
+                found = true
+        if not found:
+            errors.append("explorations.json.maps.%s.objective_container_id invalid reward source" % id)
+
+func _validate_quest_item(item: Variant, key: String, path: String) -> void:
+    var types := {"travel_to_node": "maps", "obtain_resource": "resources"}
+    if key == "rewards":
+        types = {"resource": "resources", "unlock_module": "train_modules"}
+    if not item is Dictionary or not types.has(item.get("type")):
+        errors.append(path + ".type invalid")
+        return
+    var table: String = types[item.type]
+    if not get_table(table).has(item.get("target_id")):
+        errors.append(path + ".target_id invalid " + str(item.get("target_id")))
+    elif item.type == "obtain_resource" and _positive_integer(item.get("amount")) and item.amount > int(get_row(table, item.target_id).stack_limit):
+        errors.append(path + ".amount exceeds stack limit")
+    if item.type != "unlock_module" and not _positive_integer(item.get("amount")):
+        errors.append(path + ".amount must be a positive integer")
+    elif item.type == "travel_to_node" and item.amount != 1:
+        errors.append(path + ".amount must be 1 for a visited node")

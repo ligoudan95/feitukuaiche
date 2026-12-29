@@ -6,6 +6,8 @@ var train_label: Label
 var cars_container: VBoxContainer
 var modules_container: VBoxContainer
 var travel_container: VBoxContainer
+var party_box: VBoxContainer
+var quest_box: VBoxContainer
 var event_container: VBoxContainer
 var selected_car_index := 0
 var selected_module_id := ""
@@ -34,6 +36,7 @@ func _build_ui() -> void:
 	title.add_theme_font_size_override("font_size", 26)
 	root.add_child(title)
 	status_label = Label.new()
+	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status_label.modulate = Color(0.85, 0.75, 0.45)
 	root.add_child(status_label)
 	var columns := HBoxContainer.new()
@@ -49,20 +52,6 @@ func _build_ui() -> void:
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.add_theme_constant_override("separation", 8)
 	left_scroll.add_child(left)
-	var inventory_title := Label.new()
-	inventory_title.text = "库存"
-	inventory_title.add_theme_font_size_override("font_size", 18)
-	left.add_child(inventory_title)
-	inventory_label = Label.new()
-	inventory_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(inventory_label)
-	var train_title := Label.new()
-	train_title.text = "火车总览"
-	train_title.add_theme_font_size_override("font_size", 18)
-	left.add_child(train_title)
-	train_label = Label.new()
-	train_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(train_label)
 	var action_row := HBoxContainer.new()
 	left.add_child(action_row)
 	_add_button(action_row, "保存", _on_save)
@@ -78,20 +67,39 @@ func _build_ui() -> void:
 	event_container = VBoxContainer.new()
 	event_container.add_theme_constant_override("separation", 6)
 	left.add_child(event_container)
+	party_box = VBoxContainer.new()
+	left.add_child(party_box)
+	var inventory_title := Label.new()
+	inventory_title.text = "库存"
+	inventory_title.add_theme_font_size_override("font_size", 18)
+	left.add_child(inventory_title)
+	inventory_label = Label.new()
+	inventory_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(inventory_label)
+	var train_title := Label.new()
+	train_title.text = "火车总览"
+	train_title.add_theme_font_size_override("font_size", 18)
+	left.add_child(train_title)
+	train_label = Label.new()
+	train_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(train_label)
 	var middle := VBoxContainer.new()
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(middle)
-	var cars_title := Label.new()
-	cars_title.text = "车厢"
-	cars_title.add_theme_font_size_override("font_size", 18)
-	middle.add_child(cars_title)
-	var cars_scroll := ScrollContainer.new()
-	cars_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	middle.add_child(cars_scroll)
+	_heading(middle, "主线与车厢")
+	var middle_scroll := ScrollContainer.new()
+	middle_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	middle_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	middle.add_child(middle_scroll)
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 10)
+	middle_scroll.add_child(content)
+	quest_box = VBoxContainer.new()
+	content.add_child(quest_box)
 	cars_container = VBoxContainer.new()
 	cars_container.add_theme_constant_override("separation", 8)
-	cars_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cars_scroll.add_child(cars_container)
+	content.add_child(cars_container)
 	var right := VBoxContainer.new()
 	right.custom_minimum_size = Vector2(330, 0)
 	columns.add_child(right)
@@ -124,8 +132,10 @@ func _refresh() -> void:
 	var train_summary: Dictionary = App.train_service.get_train_summary()
 	train_label.text = "重量 %.1f\n结构 %.1f\n电力 %.1f / %.1f\n燃料 %d" % [train_summary.get("total_weight", 0.0), train_summary.get("total_structure", 0.0), train_summary.get("total_power_used", 0.0), train_summary.get("total_power_output", 0.0), train_summary.get("fuel_amount", 0)]
 	_refresh_travel()
+	_refresh_party()
+	_refresh_quests()
 	for child in cars_container.get_children():
-		child.free()
+		child.queue_free()
 	for index in App.train_service.get_cars().size():
 		var summary: Dictionary = App.train_service.get_car_summary(index)
 		var card := VBoxContainer.new()
@@ -133,11 +143,12 @@ func _refresh() -> void:
 		var button := Button.new()
 		button.text = "%d  %s\n结构 %.0f  重量 %.1f  电力 %.0f/%.0f\n模块 %s" % [index + 1, summary.get("display_name", ""), summary.get("structure", 0.0), summary.get("weight", 0.0), summary.get("power_used", 0.0), summary.get("power_output", 0.0), _module_names(summary.get("installed_modules", []))]
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		button.toggle_mode = true
 		button.button_pressed = index == selected_car_index
 		button.pressed.connect(_select_car.bind(index))
 		card.add_child(button)
-		var remove_row := HBoxContainer.new()
+		var remove_row := HFlowContainer.new()
 		card.add_child(remove_row)
 		for module_id in summary.get("installed_modules", []):
 			var remove_button := Button.new()
@@ -145,7 +156,7 @@ func _refresh() -> void:
 			remove_button.pressed.connect(_remove_module.bind(index, module_id))
 			remove_row.add_child(remove_button)
 	for child in modules_container.get_children():
-		child.free()
+		child.queue_free()
 	for module_id in App.data_registry.get_table("train_modules"):
 		if not App.game_state.get("unlocked_modules", []).has(module_id):
 			continue
@@ -155,6 +166,7 @@ func _refresh() -> void:
 		button.text = "%s\n成本 货币%d / 废料%d / 零件%d" % [module.get("display_name", module_id), cost.get("credit", 0), cost.get("scrap", 0), cost.get("mechanical_part", 0)]
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.pressed.connect(_select_module.bind(module_id))
+		button.name = "Module_" + module_id
 		modules_container.add_child(button)
 
 func _refresh_travel() -> void:
@@ -174,22 +186,64 @@ func _refresh_travel() -> void:
 		travel_container.add_child(pending_label)
 		_build_event_options()
 		return
-	var destinations: Array[Dictionary] = App.travel_service.get_available_destinations()
-	if destinations.is_empty():
-		var empty_label := Label.new()
-		empty_label.text = "暂无可用路线"
-		travel_container.add_child(empty_label)
+	var gate: Dictionary = App.quest_service.relay_status()
+	if current_id == "red_relay":
+		_note(travel_container, "红沙中继站  /  DEMO 终点\n沙暴逼近信号塔。下一段旅途将需要通讯终端。", true)
 		return
+	var condition := "拆解台已安装" if gate.installed else "拆解台未安装"
+	if not gate.unlocked:
+		_note(travel_container, "红沙中继站 · 锁定  /  " + condition)
+		if current_id == "ash_station":
+			_note(travel_container, "在旧货场领取奖励、安装拆解台后开放。")
+		if current_id == "old_yard":
+			if gate.ok:
+				_add_button(travel_container, "开放红沙中继站", _open_relay)
+			else:
+				_note(travel_container, gate.error, true)
+	else:
+		_note(travel_container, "红沙中继站 · 已开放  /  " + condition)
+		if not gate.installed:
+			_note(travel_container, "请重新安装拆解台后出发", true)
+	var destinations: Array[Dictionary] = App.travel_service.get_available_destinations()
 	for preview in destinations:
 		var destination_button := Button.new()
 		var event_text := "，断轨事件" if not String(preview.get("event_id", "")).is_empty() else ""
-		destination_button.text = "%s\n燃料 %d  风险 %.0f%%%s" % [preview.get("display_name", ""), preview.get("fuel_cost", 0), float(preview.get("risk", 0)) * 100.0, event_text]
+		destination_button.text = "前往%s\n燃料 %d  风险 %.0f%%%s" % [preview.get("display_name", ""), preview.get("fuel_cost", 0), float(preview.get("risk", 0)) * 100.0, event_text]
 		destination_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		destination_button.custom_minimum_size = Vector2(0, 58)
 		destination_button.add_theme_font_size_override("font_size", 16)
-		destination_button.disabled = not preview.get("can_afford_fuel", false)
+		destination_button.disabled = not preview.can_afford_fuel or not preview.has_requirement
+		if not preview.can_afford_fuel:
+			_note(travel_container, "燃料不足", true)
 		destination_button.pressed.connect(_start_travel.bind(preview.get("destination_id", "")))
 		travel_container.add_child(destination_button)
+	_add_exploration_entry(current_id)
+	if current_id == "ash_station" and App.game_state.get("pending_travel", {}).is_empty():
+		var guidance := Label.new()
+		guidance.text = "先选择旧货场路线，处理断轨事件后才能进入俯视角战场。"
+		guidance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		guidance.modulate = Color(0.95, 0.78, 0.38)
+		guidance.add_theme_font_size_override("font_size", 15)
+		travel_container.add_child(guidance)
+
+func _add_exploration_entry(current_id: String) -> void:
+	if current_id != "old_yard" or not App.game_state.get("pending_travel", {}).is_empty() or App.exploration_service.is_active():
+		return
+	var hint: String = App.companion_service.scout_hint(current_id)
+	if not hint.is_empty():
+		_note(travel_container, hint, true)
+	var explore_button := Button.new()
+	explore_button.text = "进入旧货场\n搜寻铁路图纸和机械零件"
+	explore_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	explore_button.custom_minimum_size = Vector2(0, 58)
+	explore_button.add_theme_font_size_override("font_size", 16)
+	explore_button.pressed.connect(_enter_exploration)
+	travel_container.add_child(explore_button)
+
+func _enter_exploration() -> void:
+	var result: Dictionary = App.enter_exploration("old_yard")
+	if not result.get("ok", false):
+		status_label.text = "进入失败  %s" % result.get("error", "未知错误")
 
 func _build_event_options() -> void:
 	var event: Dictionary = App.travel_service.get_pending_event()
@@ -209,11 +263,15 @@ func _build_event_options() -> void:
 		var costs: Array = option.get("costs", [])
 		var cost_text := _format_event_costs(costs)
 		var required := String(option.get("requires_companion_id", ""))
-		var companion_text := "，需要麦" if required == "engineer_mai" else ""
+		var companion_text := ""
+		if not required.is_empty():
+			companion_text = "，需要%s出战" % App.data_registry.get_row("companions", required).display_name
 		var option_button := Button.new()
 		var option_name: String = String(option.get("display_name", option.get("id", "")))
 		var option_description: String = String(option.get("description_text", ""))
 		option_button.text = "%s\n%s\n%s%s" % [option_name, option_description, cost_text, companion_text]
+		option_button.disabled = not required.is_empty() and not App.game_state.active_companions.has(required)
+		option_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		option_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		option_button.custom_minimum_size = Vector2(0, 86)
 		option_button.add_theme_font_size_override("font_size", 15)
@@ -297,6 +355,9 @@ func _on_save() -> void:
 
 func _on_load() -> void:
 	var result: Dictionary = App.load_game()
+	if result.ok:
+		selected_car_index = 0
+		selected_module_id = ""
 	status_label.text = "已读取存档" if result.get("ok", false) else "读取失败  %s" % result.get("error", "未知错误")
 	_refresh()
 
@@ -305,4 +366,93 @@ func _on_reset() -> void:
 	selected_car_index = 0
 	selected_module_id = ""
 	status_label.text = "已恢复初始火车状态"
+	_refresh()
+
+func _heading(parent: Container, caption: String) -> void:
+	var label := Label.new()
+	label.text = caption
+	label.add_theme_font_size_override("font_size", 18)
+	parent.add_child(label)
+
+func _note(parent: Container, message: String, highlight := false) -> void:
+	var label := Label.new()
+	label.text = message
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.modulate = Color("f4cb79") if highlight else Color("c6d4dc")
+	parent.add_child(label)
+
+func _refresh_party() -> void:
+	for child in party_box.get_children():
+		child.queue_free()
+	var active: Array = App.game_state.active_companions
+	var party = App.companion_service
+	_heading(party_box, "出战 %d / %d    生命 %d / %d" % [active.size(), party.rules.max_active, App.game_state.player_health, party.rules.max_health])
+	for id in App.data_registry.get_table("companions"):
+		var member: Dictionary = App.data_registry.get_row("companions", id)
+		var button := Button.new()
+		var detail := "抢修断轨、开启维修棚"
+		if member.combat_role == "scout":
+			detail = "侦察入口、标记图纸"
+		elif member.combat_role == "medic":
+			detail = "撤离治疗 ×%.2f" % float(member.job_bonus_value)
+		button.name = "Party_" + id
+		button.text = "%s  ·  %s    %s" % ["出战中" if id in active else "休整中", member.display_name, detail]
+		button.toggle_mode = true
+		button.button_pressed = id in active
+		button.disabled = not party.can_change_party()
+		button.pressed.connect(_toggle_member.bind(id))
+		party_box.add_child(button)
+	_note(party_box, "点击切换出战状态。第一位队友决定武器和移速。")
+
+func _toggle_member(id: String) -> void:
+	var next: Array = App.game_state.active_companions.duplicate()
+	if id in next:
+		next.erase(id)
+	else:
+		next.append(id)
+	var result: Dictionary = App.companion_service.set_party(next)
+	status_label.text = "队伍已调整" if result.ok else result.error
+	_refresh()
+
+func _refresh_quests() -> void:
+	for child in quest_box.get_children():
+		child.queue_free()
+	var last: Dictionary = App.game_state.get("last_exploration_result", {})
+	if App.travel_service.get_current_node_id() != "old_yard":
+		last = {}
+	if last.get("status") == "failed":
+		_note(quest_box, "队伍倒地，已返回火车。保留任务物品，可再次探索。", true)
+	elif last.has("recovery"):
+		var heal: Dictionary = last.recovery
+		_note(quest_box, "%s  +%d  ·  生命 %d → %d" % ["苏的救治" if heal.boosted else "撤离恢复", heal.healed, heal.before, heal.after], true)
+	var captions := {"locked": "未开放", "active": "进行中", "ready": "可领取", "claimed": "已领取"}
+	for quest in App.quest_service.get_all_statuses():
+		_note(quest_box, "%s  /  %s" % [quest.display_name, captions[quest.status]], quest.status == "ready")
+		if quest.status in ["locked", "claimed"]:
+			continue
+		for goal in quest.objectives:
+			var table := "maps" if goal.type == "travel_to_node" else "resources"
+			var title: String = App.data_registry.get_row(table, goal.target_id).display_name
+			_note(quest_box, "%s    %d / %d" % [title, goal.current, goal.required])
+		var items: Array[String] = []
+		for reward in quest.rewards:
+			if reward.type == "resource":
+				items.append("%s +%d" % [App.data_registry.get_row("resources", reward.target_id).display_name, reward.amount])
+			else:
+				items.append("解锁" + _module_names([reward.target_id]))
+		_note(quest_box, "奖励  " + "、".join(items))
+		if quest.status == "ready":
+			_add_button(quest_box, "领取 · " + quest.display_name, _claim.bind(quest.quest_id))
+		elif quest.quest_id == "quest_departure":
+			_note(quest_box, "带麦去维修棚找图纸。零件不够时搜货架箱。", true)
+	quest_box.add_child(HSeparator.new())
+
+func _claim(id: String) -> void:
+	var result: Dictionary = App.quest_service.claim_reward(id)
+	status_label.text = "任务奖励已领取" if result.ok else result.error
+	_refresh()
+
+func _open_relay() -> void:
+	var result: Dictionary = App.quest_service.unlock_red_relay()
+	status_label.text = "红沙中继站已开放，可以出发" if result.ok else result.error
 	_refresh()

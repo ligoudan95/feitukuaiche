@@ -1,7 +1,8 @@
 {
-  "version": 1,
+  "version": 2,
+  "party": {"max_active": 2, "max_health": 100, "extraction_heal": 20},
   "state": {
-    "content_version": 1,
+    "content_version": 2,
     "inventory": {
       "credit": 300,
       "scrap": 18,
@@ -25,16 +26,9 @@
     "pending_travel": {},
     "travel_history": [],
     "last_travel_event": {},
-    "current_node_id": "ash_station",
-    "visited_nodes": ["ash_station"],
-    "active_companions": ["engineer_mai", "scout_ren"],
-    "travel_counter": 0,
-    "pending_travel": {},
-    "travel_history": [],
-    "last_travel_event": {},
-    "unlocked_modules": ["shelf_rack", "disassembly_bench", "distiller", "refrigerator", "map_table", "armor_plate", "repair_crane", "medical_bed", "ammo_bench", "lookout_post", "smoke_launcher"],
+    "unlocked_modules": ["shelf_rack", "distiller", "refrigerator", "map_table", "armor_plate", "repair_crane", "medical_bed", "ammo_bench", "lookout_post", "smoke_launcher"],
     "unlocked_nodes": ["ash_station", "old_yard"],
-    "quests": {},
+    "quests": {"quest_departure": {"status": "active"}},
     "rules": {"module_remove_refund_rate": 0.5}
   }
 }
