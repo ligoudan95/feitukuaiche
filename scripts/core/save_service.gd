@@ -5,82 +5,180 @@ const TEMP_PATH := "user://demo_save.tmp"
 const BACKUP_PATH := "user://demo_save.backup.json"
 const SAVE_STRUCTURE_VERSION := 2
 var registry
+var protect_autosave := false
 
 func _init(data_registry = null) -> void:
     registry = data_registry
+
+func autosave_blocked() -> bool:
+    return protect_autosave or (FileAccess.file_exists(SAVE_PATH) and _read(SAVE_PATH).is_empty())
 
 func save_state(state: Dictionary) -> Dictionary:
     return save_state_to_paths(state, SAVE_PATH, TEMP_PATH, BACKUP_PATH)
 
 func save_state_to_paths(state: Dictionary, save_path: String, temp_path: String, backup_path: String) -> Dictionary:
+    save_path = ProjectSettings.globalize_path(save_path)
+    temp_path = ProjectSettings.globalize_path(temp_path)
+    backup_path = ProjectSettings.globalize_path(backup_path)
+    if registry != null and (state.get("content_version") != registry.get_document("initial_state").state.content_version or not valid_state(state)):
+        return {"ok": false, "error": "当前进度无法保存，请检查状态或先撤离"}
+    if not state.get("exploration", {}).is_empty():
+        return {"ok": false, "error": "请先撤离再保存"}
     var payload := {
         "save_structure_version": SAVE_STRUCTURE_VERSION,
-        "content_version": int(state.get("content_version", 1)),
-        "state": state.duplicate(true)
+        "content_version": state.get("content_version"),
+        "state": state
     }
+    # A valid stranded temporary file may be the only surviving copy.
+    if FileAccess.file_exists(temp_path) and _read(save_path).is_empty() and not _read(temp_path).is_empty():
+        if not _copy_checked(temp_path, backup_path):
+            return {"ok": false, "error": "无法保护上次临时存档"}
     var temp := FileAccess.open(temp_path, FileAccess.WRITE)
     if temp == null:
         return {"ok": false, "error": "无法创建临时存档"}
     temp.store_string(JSON.stringify(payload, "  "))
+    temp.flush()
+    var status := temp.get_error()
     temp.close()
+    if status != OK or _read(temp_path).is_empty():
+        return {"ok": false, "error": "临时存档校验失败，原存档已保留"}
     if FileAccess.file_exists(save_path):
-        var old := FileAccess.open(save_path, FileAccess.READ)
-        var backup := FileAccess.open(backup_path, FileAccess.WRITE)
-        if old != null and backup != null:
-            backup.store_string(old.get_as_text())
-            backup.close()
-        if old != null:
-            old.close()
-    var save_absolute := ProjectSettings.globalize_path(save_path)
-    var temp_absolute := ProjectSettings.globalize_path(temp_path)
-    if FileAccess.file_exists(save_path):
-        var remove_error := DirAccess.remove_absolute(save_absolute)
-        if remove_error != OK:
-            return {"ok": false, "error": "无法替换旧存档，错误码 %d" % remove_error}
-    var rename_error := DirAccess.rename_absolute(temp_absolute, save_absolute)
-    if rename_error != OK:
-        if FileAccess.file_exists(backup_path):
-            DirAccess.rename_absolute(ProjectSettings.globalize_path(backup_path), save_absolute)
-        return {"ok": false, "error": "无法替换正式存档，错误码 %d" % rename_error}
-    return {"ok": true, "path": save_path}
+        if not _read(save_path).is_empty():
+            if not _copy_checked(save_path, backup_path):
+                return {"ok": false, "error": "备份失败，原存档已保留"}
+        else:
+            var damaged := save_path + ".invalid-%d" % Time.get_unix_time_from_system()
+            if FileAccess.file_exists(damaged) or DirAccess.copy_absolute(save_path, damaged) != OK:
+                return {"ok": false, "error": "无法保留异常存档，取消保存"}
+    if DirAccess.rename_absolute(temp_path, save_path) != OK:
+        return {"ok": false, "error": "无法替换正式存档，临时文件已保留"}
+    protect_autosave = false
+    return {"ok": true, "path": ProjectSettings.localize_path(save_path)}
+
+func _copy_checked(source: String, target: String) -> bool:
+    var staged := target + ".tmp"
+    if DirAccess.copy_absolute(source, staged) != OK or _read(staged).is_empty():
+        return false
+    return DirAccess.rename_absolute(staged, target) == OK
 
 func load_state() -> Dictionary:
-    return load_state_from_paths(SAVE_PATH, BACKUP_PATH)
+    return load_state_from_paths(SAVE_PATH, BACKUP_PATH, TEMP_PATH)
 
-func load_state_from_paths(save_path: String, backup_path: String) -> Dictionary:
-    for path in [save_path, backup_path]:
-        if not FileAccess.file_exists(path):
+func load_state_from_paths(save_path: String, backup_path: String, temp_path := "") -> Dictionary:
+    var found := false
+    for path in [save_path, temp_path, backup_path]:
+        if path.is_empty() or not FileAccess.file_exists(path):
             continue
-        var file := FileAccess.open(path, FileAccess.READ)
-        if file == null:
+        found = true
+        var loaded := _read(path)
+        if loaded.is_empty():
             continue
-        var parser := JSON.new()
-        var parse_error := parser.parse(file.get_as_text())
-        if parse_error == OK and parser.data is Dictionary:
-            var parsed: Dictionary = parser.data
-            var version := int(parsed.get("save_structure_version", 0))
-            if not parsed.get("state") is Dictionary or version not in [1, SAVE_STRUCTURE_VERSION]:
-                continue
-            var loaded: Dictionary = parsed.state
-            if registry != null:
-                var initial: Dictionary = registry.get_document("initial_state").state
-                if version == 1:
-                    # Old games started with the bench available. Keep paid installations.
-                    var defaults := initial.duplicate(true)
-                    loaded.merge(defaults, false)
-                    loaded.quests = defaults.quests
-                    loaded.unlocked_modules.erase(registry.get_row("maps", "red_relay").required_module_id)
-                    loaded.content_version = initial.content_version
-                elif parsed.get("content_version") != initial.content_version or loaded.get("content_version") != initial.content_version:
-                    continue
-                if not registry.party_error(loaded.get("active_companions", [])).is_empty():
-                    continue
-                if not _valid_progress(loaded):
-                    continue
-            elif version == 1:
-                continue
-            return {"ok": true, "state": loaded, "source": path}
-    return {"ok": false, "error": "没有可用存档"}
+        var message := ""
+        if path != save_path:
+            message = "正式存档异常，已从%s恢复。请手动保存。" % ("临时文件" if path == temp_path else "备份")
+        protect_autosave = path != save_path
+        return {"ok": true, "state": loaded, "source": path, "notice": message}
+    protect_autosave = found
+    return {"ok": false, "damaged": found, "error": "存档损坏或版本不兼容，自动保存已暂停。请检查存档后手动保存。" if found else "没有可用存档"}
+
+func _read(path: String) -> Dictionary:
+    if not FileAccess.file_exists(path):
+        return {}
+    var parser := JSON.new()
+    if parser.parse(FileAccess.get_file_as_string(path)) != OK or not parser.data is Dictionary:
+        return {}
+    var payload: Dictionary = parser.data
+    var version: Variant = payload.get("save_structure_version")
+    if not payload.get("state") is Dictionary or (version != 1 and version != SAVE_STRUCTURE_VERSION):
+        return {}
+    var loaded: Dictionary = payload.state
+    if registry == null:
+        return loaded if version == SAVE_STRUCTURE_VERSION else {}
+    var initial: Dictionary = registry.get_document("initial_state").state
+    if not loaded.get("train") is Dictionary or not loaded.get("inventory") is Dictionary:
+        return {}
+    if version == 1:
+        if payload.get("content_version", 1) != 1 or not loaded.get("unlocked_modules") is Array:
+            return {}
+        var defaults := initial.duplicate(true)
+        loaded.merge(defaults, false)
+        loaded.quests = defaults.quests
+        loaded.unlocked_modules.erase(registry.get_row("maps", "red_relay").required_module_id)
+        loaded.content_version = initial.content_version
+    elif payload.get("content_version") != initial.content_version or loaded.get("content_version") != initial.content_version:
+        return {}
+    return loaded if valid_state(loaded) else {}
+
+func valid_state(loaded: Dictionary) -> bool:
+    if not registry.party_error(loaded.get("active_companions")).is_empty() or not _valid_progress(loaded):
+        return false
+    if not loaded.get("inventory") is Dictionary or not loaded.get("train") is Dictionary:
+        return false
+    for id in registry.get_document("initial_state").state.inventory:
+        if not loaded.inventory.has(id):
+            return false
+    if not loaded.get("rules") is Dictionary or not _number(loaded.rules.get("module_remove_refund_rate")):
+        return false
+    if loaded.rules.module_remove_refund_rate < 0 or loaded.rules.module_remove_refund_rate > 1:
+        return false
+    for id in loaded.inventory:
+        var row: Dictionary = registry.get_row("resources", id)
+        var count: Variant = loaded.inventory[id]
+        if row.is_empty() or not _whole(count) or count > int(row.stack_limit):
+            return false
+    if not _whole(loaded.train.get("fuel_amount")) or not loaded.train.get("cars") is Array or loaded.train.cars.is_empty():
+        return false
+    for car in loaded.train.cars:
+        if not car is Dictionary or not registry.get_table("train_car_types").has(car.get("car_type_id")):
+            return false
+        if not car.get("installed_modules") is Array or not _number(car.get("condition")) or car.condition < 0 or car.condition > 1:
+            return false
+        for module_id in car.installed_modules:
+            if not registry.get_table("train_modules").has(module_id):
+                return false
+    for id in loaded.unlocked_modules:
+        if not registry.get_table("train_modules").has(id):
+            return false
+    if not loaded.unlocked_nodes.has(loaded.get("current_node_id")) or not loaded.unlocked_nodes.has("old_yard"):
+        return false
+    if not loaded.get("visited_nodes") is Array or not loaded.visited_nodes.has(loaded.get("current_node_id")):
+        return false
+    for id in loaded.visited_nodes + loaded.unlocked_nodes:
+        if not registry.get_table("maps").has(id):
+            return false
+    if not loaded.get("pending_travel") is Dictionary or not loaded.get("travel_history") is Array or not _whole(loaded.get("travel_counter")):
+        return false
+    var pending: Dictionary = loaded.pending_travel
+    if not pending.is_empty():
+        var route: Dictionary = registry.get_document("routes").routes.get(pending.get("route_id"), {})
+        if route.is_empty() or pending.get("status") != "event_pending" or pending.get("from_node") != loaded.current_node_id:
+            return false
+        if route.from_node != pending.from_node or route.to_node != pending.get("to_node") or route.event_id != pending.get("event_id") or route.event_id.is_empty() or not _whole(pending.get("fuel_cost")):
+            return false
+    if not loaded.get("exploration", {}) is Dictionary or not loaded.get("exploration", {}).is_empty():
+        return false
+    if not loaded.get("last_exploration_result", {}) is Dictionary or not loaded.get("cleared_exploration_maps", []) is Array:
+        return false
+    var last: Dictionary = loaded.get("last_exploration_result", {})
+    if not last.get("resources", {}) is Dictionary:
+        return false
+    for item in last.get("resources", {}):
+        if not registry.get_table("resources").has(item) or not _whole(last.resources[item]):
+            return false
+    if last.has("recovery"):
+        var heal: Variant = last.recovery
+        if not heal is Dictionary or not heal.get("boosted") is bool:
+            return false
+        for key in ["before", "after", "healed"]:
+            if not _whole(heal.get(key)):
+                return false
+    return true
+
+func _number(value: Variant) -> bool:
+    return (value is int or value is float) and is_finite(value)
+
+func _whole(value: Variant) -> bool:
+    return _number(value) and value >= 0 and value == floor(value)
 
 func _valid_progress(loaded: Dictionary) -> bool:
     if not loaded.get("quests") is Dictionary or not loaded.quests.has("quest_departure"):
@@ -99,4 +197,4 @@ func _valid_progress(loaded: Dictionary) -> bool:
         return false
     var maximum: int = int(registry.get_document("initial_state").party.max_health)
     var health: Variant = loaded.get("player_health", maximum)
-    return (health is float or health is int) and health > 0 and health <= maximum
+    return _whole(health) and health > 0 and health <= maximum

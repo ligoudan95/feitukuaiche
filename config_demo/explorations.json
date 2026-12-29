@@ -1,5 +1,7 @@
 {
-  "version": 2,
+  "version": 4,
+  "settings": {"pixels_per_meter": 24, "interaction_radius": 64, "movement_scale": 2,
+               "projectile_speed_mps": 36, "enemy_radius_px": 18, "projectile_radius_px": 3},
   "maps": {
     "old_yard": {
       "display_name": "旧货场",

@@ -50,6 +50,8 @@ func start_exploration(map_id: String) -> Dictionary:
         "objective_item_obtained": has_objective,
         "player_health": state.player_health,
         "enemies": enemies,
+        "projectiles": [],
+        "fire_cooldown": 0.0,
         "started_at_node": map_id
     }
     return {"ok": true, "map_id": map_id}
@@ -88,6 +90,71 @@ func search_container(container_id: String) -> Dictionary:
     if container_id == String(get_config(exploration.get("map_id", "")).get("objective_container_id", "")):
         exploration["objective_item_obtained"] = true
     return {"ok": true, "container_id": container_id, "rewards": rewards}
+
+func current_weapon() -> Dictionary:
+    var leader: Dictionary = registry.get_row("companions", state.active_companions[0])
+    return registry.get_row("weapons", leader.starting_weapon_id)
+
+func fire(origin: Vector2, aim: Vector2) -> Dictionary:
+    if not is_active() or not origin.is_finite() or not aim.is_finite() or origin.is_equal_approx(aim):
+        return {"ok": false}
+    var run: Dictionary = state.exploration
+    if run.fire_cooldown > 0.0:
+        return {"ok": false}
+    var weapon := current_weapon()
+    var settings: Dictionary = registry.get_document("explorations").settings
+    var paid: Dictionary = inventory.spend("ammo", int(weapon.ammo_cost_per_shot))
+    if not paid.ok:
+        return {"ok": false, "error": registry.label("no_ammo")}
+    run.fire_cooldown = float(weapon.fire_interval_seconds)
+    run.projectiles.append({
+        "position": origin, "direction": origin.direction_to(aim),
+        "remaining": float(weapon.range_meters) * settings.pixels_per_meter,
+        "damage": int(weapon.damage)
+    })
+    return {"ok": true}
+
+func advance_projectiles(delta: float) -> Array[Dictionary]:
+    var impacts: Array[Dictionary] = []
+    if not is_active() or delta <= 0.0:
+        return impacts
+    var run: Dictionary = state.exploration
+    run.fire_cooldown = maxf(0.0, run.fire_cooldown - delta)
+    if run.projectiles.is_empty():
+        return impacts
+    var settings: Dictionary = registry.get_document("explorations").settings
+    var travel: float = settings.projectile_speed_mps * settings.pixels_per_meter * delta
+    var radius: float = settings.enemy_radius_px + settings.projectile_radius_px
+    var airborne: Array[Dictionary] = []
+    for bullet in run.projectiles:
+        var start: Vector2 = bullet.position
+        var step := minf(travel, bullet.remaining)
+        var end: Vector2 = start + bullet.direction * step
+        var first := INF
+        var target: Dictionary = {}
+        # Sweep the entire step so a long frame cannot skip a close target.
+        for enemy in run.enemies:
+            if enemy.defeated:
+                continue
+            var center := Vector2(enemy.position.x, enemy.position.y)
+            var t := 0.0
+            if start.distance_squared_to(center) > radius * radius:
+                t = Geometry2D.segment_intersects_circle(start, end, center, radius)
+            if t >= 0.0 and t <= 1.0 and t < first:
+                first = t
+                target = enemy
+        if not target.is_empty():
+            var hit := damage_enemy(target.id, bullet.damage)
+            hit.position = start.lerp(end, first)
+            hit.damage = bullet.damage
+            hit.enemy_type = target.enemy_id
+            impacts.append(hit)
+        elif bullet.remaining > step:
+            bullet.position = end
+            bullet.remaining -= step
+            airborne.append(bullet)
+    run.projectiles = airborne
+    return impacts
 
 func damage_enemy(enemy_instance_id: String, damage: int) -> Dictionary:
     if not is_active() or damage <= 0:
@@ -146,3 +213,32 @@ func fail_exploration() -> Dictionary:
     state.player_health = int(party.rules.max_health)
     state.exploration = {}
     return {"ok": true, "status": "failed", "kept": kept}
+
+# The HUD and damage use the same attack timer. Leaving range cancels the wind-up.
+func tick_attack(enemy: Dictionary, distance: float, delta: float) -> Dictionary:
+    if not is_active() or enemy.defeated:
+        return {}
+    var row: Dictionary = registry.get_row("enemies", enemy.enemy_id)
+    var interval := float(row.attack_interval_seconds)
+    var warning := float(row.warning_seconds)
+    var radius := float(row.attack_range_meters) * float(registry.get_document("explorations").settings.pixels_per_meter)
+    if distance >= radius:
+        enemy.attack_timer = 0.0
+        enemy.warning = false
+        return {}
+    var elapsed := float(enemy.get("attack_timer", 0.0)) + delta
+    var was_warning: bool = enemy.get("warning", false)
+    enemy.warning = elapsed >= interval - warning and elapsed < interval
+    enemy.attack_timer = elapsed
+    if elapsed >= interval:
+        enemy.attack_timer = 0.0
+        return apply_player_damage(int(row.damage))
+    return {"alert": enemy.warning and not was_warning}
+
+func needs_parts() -> bool:
+    if not is_active() or state.quests.quest_departure.status == "claimed":
+        return false
+    for goal in registry.get_document("quests").quests.quest_departure.objectives:
+        if goal.target_id == "mechanical_part":
+            return inventory.get_amount(goal.target_id) + int(state.exploration.temporary_inventory.get(goal.target_id, 0)) < goal.amount
+    return false

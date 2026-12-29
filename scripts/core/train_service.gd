@@ -123,3 +123,7 @@ func remove_module(index: int, module_id: String) -> Dictionary:
     for resource_id in refund:
         inventory.add(resource_id, int(refund[resource_id]))
     return {"ok": true, "car_index": index, "module_id": module_id, "refund": refund}
+
+func restore_condition(rate: float) -> void:
+    for car in get_cars():
+        car.condition = clampf(float(car.condition) + rate, 0.0, 1.0)

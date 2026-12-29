@@ -32,13 +32,18 @@ func _init() -> void:
     _run_test("主线奖励与红沙门槛", _test_reward_flow)
     _run_test("领取前后读档与旧版迁移", _test_m4_save)
     _run_test("M4 配置错误定位", _test_bad_config)
+    _run_test("异常档与临时文件恢复", _test_recovery)
+    _run_test("低中高物资固定路线", _test_presets)
+    _run_test("三把武器的弹耗、射程和伤害", _test_weapon_fire)
+    _run_test("弹道扫掠、前后遮挡与击败", _test_projectile_collision)
+    _run_test("无弹、冷却、离场和错误配置", _test_projectile_guards)
     if failures.is_empty():
-        print("M1/M2/M3/M4 headless tests passed: %d" % passed)
+        print("M1/M2/M3/M4/M5 headless tests passed: %d" % passed)
         quit(0)
         return
     for failure in failures:
         push_error(failure)
-    print("M1/M2/M3/M4 headless tests failed: %d" % failures.size())
+    print("M1/M2/M3/M4/M5 headless tests failed: %d" % failures.size())
     quit(1)
 
 func _run_test(test_name: String, callback: Callable) -> void:
@@ -518,3 +523,160 @@ func _test_bad_config() -> Dictionary:
         if not message.contains(key):
             return {"ok": false, "error": "未定位 " + key}
     return {"ok": true}
+
+func _test_recovery() -> Dictionary:
+    var c := _new_context()
+    var service = SaveServiceScript.new(c.registry)
+    var base := "user://m5_recovery_%d" % OS.get_process_id()
+    var tmp := base + ".tmp"
+    var backup := base + ".bak"
+    if not service.save_state_to_paths(c.state, base, tmp, backup).ok:
+        return {"ok": false, "error": "初次写入失败"}
+    c.state.inventory.credit = 230
+    if not service.save_state_to_paths(c.state, base, tmp, backup).ok:
+        return {"ok": false, "error": "备份失败"}
+    var file := FileAccess.open(base, FileAccess.WRITE)
+    file.store_string('{"save_structure_version":2,"content_version":2,"state":{"inventory":null}}')
+    file.close()
+    var recovered: Dictionary = service.load_state_from_paths(base, backup, tmp)
+    if not recovered.ok or recovered.source != backup or recovered.notice.is_empty() or not service.protect_autosave:
+        return {"ok": false, "error": "无效结构未回退"}
+    if not service.save_state_to_paths(c.state, base, tmp, backup).ok or service.protect_autosave:
+        return {"ok": false, "error": "手动修复失败"}
+    if service._read(backup).inventory.credit != 300:
+        return {"ok": false, "error": "损坏正式档覆盖了有效备份"}
+    DirAccess.rename_absolute(ProjectSettings.globalize_path(base), ProjectSettings.globalize_path(tmp))
+    recovered = service.load_state_from_paths(base, backup, tmp)
+    if not recovered.ok or recovered.source != tmp or recovered.state.inventory.credit != 230:
+        return {"ok": false, "error": "临时存档未恢复"}
+    for path in [tmp, backup]:
+        file = FileAccess.open(path, FileAccess.WRITE)
+        file.store_string("broken")
+        file.close()
+    recovered = service.load_state_from_paths(base, backup, tmp)
+    var folder := DirAccess.open("user://")
+    for name in folder.get_files():
+        if name.begins_with(base.get_file() + "."):
+            folder.remove(name)
+    return {"ok": not recovered.ok and recovered.damaged and service.protect_autosave}
+
+func _test_presets() -> Dictionary:
+    for scale in [0.5, 1.0, 1.5]:
+        var c := _new_context()
+        for id in ["credit", "mechanical_part", "medical_supply", "scrap", "ammo"]:
+            c.state.inventory[id] = floori(c.state.inventory[id] * scale)
+        c.travel.start_travel("old_yard")
+        c.travel.resolve_pending_event("engineer_repair")
+        c.exploration.start_exploration("old_yard")
+        c.exploration.search_container("repair_locked")
+        c.exploration.search_container("shelf_crate")
+        c.exploration.extract()
+        c.quests.claim_reward("quest_departure")
+        c.train.install_module(1, "disassembly_bench")
+        c.quests.unlock_red_relay()
+        if not c.travel.start_travel("red_relay").ok or not c.quests.claim_reward("quest_red_relay").ok:
+            return {"ok": false, "error": "无法完成路线 %s" % scale}
+        print("M5 balance ", scale, " fuel=", c.state.train.fuel_amount, " ", c.state.inventory)
+        if c.state.inventory.medical_supply < 1 or c.state.inventory.ammo < 1:
+            return {"ok": false, "error": "补给不足"}
+    return {"ok": true}
+
+func _shooting_context(leader := "engineer_mai") -> Dictionary:
+    var c := _new_context()
+    if not c.ok:
+        return c
+    c.state.current_node_id = "old_yard"
+    var team := [leader]
+    if leader != "engineer_mai":
+        team.append("engineer_mai")
+    if not c.party.set_party(team).ok or not c.exploration.start_exploration("old_yard").ok:
+        return {"ok": false, "error": "战斗初始化失败"}
+    return c
+
+func _test_weapon_fire() -> Dictionary:
+    for leader in ["engineer_mai", "scout_ren", "medic_su"]:
+        var c := _shooting_context(leader)
+        if not c.ok:
+            return c
+        var service = c.exploration
+        var run: Dictionary = c.state.exploration
+        var row: Dictionary = c.registry.get_row("weapons", c.registry.get_row("companions", leader).starting_weapon_id)
+        var settings: Dictionary = c.registry.get_document("explorations").settings
+        var origin := Vector2(110, 270)
+        var target := Vector2(410, 270)
+        var ammo: int = c.inventory.get_amount("ammo")
+        if not service.fire(origin, target).ok or c.inventory.get_amount("ammo") != ammo - int(row.ammo_cost_per_shot):
+            return {"ok": false, "error": "弹耗错误 " + leader}
+        var bullet: Dictionary = run.projectiles[0]
+        if not is_equal_approx(bullet.remaining, float(row.range_meters) * settings.pixels_per_meter):
+            return {"ok": false, "error": "射程未按配置换算 " + leader}
+        service.advance_projectiles(0.05)
+        if not bullet.position.is_equal_approx(origin + Vector2.RIGHT * settings.projectile_speed_mps * settings.pixels_per_meter * 0.05):
+            return {"ok": false, "error": "飞行速度错误 " + leader}
+        var hits: Array = service.advance_projectiles(1.0)
+        if not run.projectiles.is_empty() or hits.size() != (0 if leader == "medic_su" else 1):
+            return {"ok": false, "error": "超程或漏判 " + leader}
+        var raider: Dictionary = run.enemies[0]
+        var expected := int(raider.max_health) - hits.size() * int(row.damage)
+        if raider.health != expected:
+            return {"ok": false, "error": "伤害错误 " + leader}
+        service.fire(Vector2(300, 270), target)
+        if service.advance_projectiles(1.0).size() != 1 or raider.health != expected - int(row.damage):
+            return {"ok": false, "error": "近距离未命中 " + leader}
+    return {"ok": true}
+
+func _test_projectile_collision() -> Dictionary:
+    var c := _shooting_context()
+    if not c.ok:
+        return c
+    var run: Dictionary = c.state.exploration
+    var far: Dictionary = run.enemies[0]
+    var near: Dictionary = run.enemies[1]
+    near.position = {"x": 240, "y": 270}
+    var origin := Vector2(110, 270)
+    var target := Vector2(410, 270)
+    var service = c.exploration
+    # A nearer enemy outside the line of fire must never steal the shot.
+    run.enemies[2].position = {"x": 125, "y": 300}
+    near.health = 1
+    service.fire(origin, target)
+    var hits: Array = service.advance_projectiles(1.0)
+    if hits.size() != 1 or hits[0].enemy_id != near.id or not near.defeated or far.health != far.max_health:
+        return {"ok": false, "error": "长帧穿透或命中顺序错误"}
+    service.fire(origin, target)
+    hits = service.advance_projectiles(1.0)
+    if hits.size() != 1 or hits[0].enemy_id != far.id or run.defeated_enemies != [near.id]:
+        return {"ok": false, "error": "已击败敌人重复拦截"}
+    service.fire(origin, Vector2(110, 120))
+    return {"ok": service.advance_projectiles(1.0).is_empty() and run.enemies[2].health == run.enemies[2].max_health}
+
+func _test_projectile_guards() -> Dictionary:
+    var c := _shooting_context()
+    if not c.ok:
+        return c
+    var service = c.exploration
+    var origin := Vector2(110, 270)
+    var target := Vector2(410, 270)
+    var run: Dictionary = c.state.exploration
+    c.state.inventory.ammo = 2
+    if service.fire(origin, origin).ok or not service.fire(origin, target).ok or service.fire(origin, target).ok or c.state.inventory.ammo != 1:
+        return {"ok": false, "error": "无效瞄准或冷却扣弹"}
+    service.advance_projectiles(float(service.current_weapon().fire_interval_seconds))
+    if not service.fire(origin, target).ok or c.state.inventory.ammo != 0:
+        return {"ok": false, "error": "冷却结束无法射击"}
+    service.advance_projectiles(1.0)
+    if service.fire(origin, target).ok or not run.projectiles.is_empty() or c.state.inventory.ammo != 0:
+        return {"ok": false, "error": "无弹仍生成子弹"}
+    c.inventory.add("ammo", 2)
+    service.fire(origin, target)
+    service.fail_exploration()
+    if service.fire(origin, target).ok or not service.advance_projectiles(1.0).is_empty():
+        return {"ok": false, "error": "离开战场仍可射击"}
+    service.start_exploration("old_yard")
+    if not c.state.exploration.projectiles.is_empty() or not service.fire(origin, target).ok:
+        return {"ok": false, "error": "新探索继承旧弹道或冷却"}
+    c.registry.get_document("explorations").settings.projectile_speed_mps = 0
+    c.registry.get_row("weapons", "smg_basic").ammo_cost_per_shot = "-1"
+    c.registry._validate_feedback()
+    var errors := " / ".join(c.registry.get_errors())
+    return {"ok": errors.contains("settings.projectile_speed_mps") and errors.contains("weapons.csv.smg_basic.ammo_cost_per_shot")}

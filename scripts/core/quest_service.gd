@@ -90,3 +90,25 @@ func relay_status() -> Dictionary:
     result.installed = travel.has_installed_module(module_id)
     result.unlocked = state.unlocked_nodes.has("red_relay")
     return result
+
+func next_step() -> String:
+    if not state.pending_travel.is_empty():
+        return "event"
+    if travel.get_current_node_id() == "red_relay":
+        return "finish" if get_quest_status("quest_red_relay").status == "claimed" else "relay"
+    var departure := get_quest_status("quest_departure")
+    if departure.status == "ready":
+        return "claim"
+    if departure.status == "claimed":
+        var gate := relay_status()
+        if not gate.installed:
+            return "install"
+        return "travel" if gate.unlocked else "open"
+    var yard: Dictionary = registry.get_document("explorations").maps.old_yard
+    if inventory.get_amount(yard.objective_resource_id) == 0:
+        for box in yard.containers:
+            if box.id == yard.objective_container_id and box.requires_companion_id != "" and box.requires_companion_id not in state.active_companions:
+                return "need_engineer"
+    if travel.get_current_node_id() == "ash_station":
+        return "prepare"
+    return "parts" if inventory.get_amount(yard.objective_resource_id) > 0 else "enter"

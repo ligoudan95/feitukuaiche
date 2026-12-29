@@ -11,6 +11,7 @@ if ([string]::IsNullOrWhiteSpace($GodotPath)) {
 
 if ([string]::IsNullOrWhiteSpace($GodotPath)) {
     $candidates = @(
+        "F:/Godot_v4.8-stable_win64.exe/Godot_v4.8-stable_win64_console.exe",
         "C:/Users/A/Documents/Godot_v4.8-stable_win64_console.exe",
         "C:/Users/A/Documents/Godot_v4.8-stable_win64.exe"
     )
@@ -32,9 +33,18 @@ if ($LASTEXITCODE -ne 0) {
     throw "第一层领域规则测试失败"
 }
 
-$sceneOutput = (& $GodotPath --headless --path (Get-Location).Path --scene res://tests/SceneValidation.tscn 2>&1 | Out-String)
+$slot = "run_" + [Guid]::NewGuid().ToString("N")
+foreach ($phase in @("departure", "yard", "relay")) {
+    $resume = (& $GodotPath --headless --path (Get-Location).Path --quit-after 100 --script res://tests/run_m5_resume.gd -- $phase $slot 2>&1 | Out-String)
+    Write-Output $resume
+    if ($LASTEXITCODE -ne 0 -or $resume -notmatch "M5 resume passed: $phase" -or $resume -match "ERROR:") {
+        throw "M5 退出恢复验证失败 $phase"
+    }
+}
+
+$sceneOutput = (& $GodotPath --headless --path (Get-Location).Path --quit-after 600 --scene res://tests/SceneValidation.tscn 2>&1 | Out-String)
 Write-Output $sceneOutput
-if ($LASTEXITCODE -ne 0) {
+if ($LASTEXITCODE -ne 0 -or $sceneOutput -notmatch "Headless scene validation passed") {
     throw "第二层场景交互测试失败"
 }
 
@@ -51,6 +61,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $diagnosticPatterns = @(
+    "ERROR:",
+    "instances were leaked",
     "SCRIPT ERROR",
     "Parse Error",
     "Integer used when an enum value is expected",
@@ -58,7 +70,7 @@ $diagnosticPatterns = @(
     "Attempted to free a locked object"
 )
 foreach ($pattern in $diagnosticPatterns) {
-if ($domainOutput -match $pattern -or $sceneOutput -match $pattern -or $startupOutput -match $pattern -or $editorOutput -match $pattern) {
+    if ($domainOutput -match $pattern -or $sceneOutput -match $pattern -or $startupOutput -match $pattern -or $editorOutput -match $pattern) {
         throw "第三层诊断扫描发现: $pattern"
     }
 }

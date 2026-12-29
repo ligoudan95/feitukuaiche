@@ -2,7 +2,7 @@ extends RefCounted
 
 const CONFIG_ROOT := "res://config_demo/"
 const CSV_FILES := ["resources", "train_car_types", "train_modules", "companions", "weapons", "enemies", "maps"]
-const JSON_FILES := ["initial_state", "loot_tables", "quests", "events", "routes", "explorations", "input_actions", "debug"]
+const JSON_FILES := ["initial_state", "loot_tables", "quests", "events", "routes", "explorations", "input_actions", "debug", "feedback"]
 
 var tables: Dictionary = {}
 var documents: Dictionary = {}
@@ -18,6 +18,7 @@ func load_all() -> bool:
         _load_json(document_name)
     _validate_m1_contract()
     _validate_m4_contract()
+    _validate_feedback()
     return errors.is_empty()
 
 func get_row(table_name: String, row_id: String) -> Dictionary:
@@ -184,9 +185,10 @@ func _validate_m4_contract() -> void:
     var initial: Dictionary = doc.get("state", {})
     if doc.get("version") != 2 or initial.get("content_version") != 2:
         errors.append("initial_state.json.version / state.content_version expected 2")
-    for name in ["quests", "explorations"]:
-        if get_document(name).get("version") != 2:
-            errors.append("%s.json.version expected 2" % name)
+    if get_document("quests").get("version") != 2:
+        errors.append("quests.json.version expected 2")
+    if get_document("explorations").get("version") != 4:
+        errors.append("explorations.json.version expected 4")
     if not doc.get("party") is Dictionary:
         errors.append("initial_state.json.party missing or invalid")
         return
@@ -305,3 +307,56 @@ func _validate_quest_item(item: Variant, key: String, path: String) -> void:
         errors.append(path + ".amount must be a positive integer")
     elif item.type == "travel_to_node" and item.amount != 1:
         errors.append(path + ".amount must be 1 for a visited node")
+
+func label(id: String) -> String:
+    return get_document("feedback").get("text", {}).get(id, id)
+
+func describe_resources(items: Dictionary) -> String:
+    var result: Array[String] = []
+    for id in items:
+        result.append("%s ×%d" % [get_row("resources", id).get("display_name", id), items[id]])
+    return "  ".join(result)
+
+func _validate_feedback() -> void:
+    var feedback := get_document("feedback")
+    if feedback.get("version") != 1 or not feedback.get("text") is Dictionary:
+        errors.append("feedback.json.version / text invalid")
+        return
+    for key in "objective prepare need_engineer event enter parts claim install open travel relay finish car damaged intact workbench loot found exit return extract search controls no_ammo hit kill out_of_range danger vitals missing_parts debug debug_exit debug_active debug_add debug_repair debug_unlock debug_reload debug_ok debug_blocked".split(" "):
+        if not feedback.text.get(key) is String or feedback.text[key].strip_edges().is_empty():
+            errors.append("feedback.json.text.%s missing" % key)
+    if not get_document("explorations").get("settings") is Dictionary:
+        errors.append("explorations.json.settings missing or invalid")
+        return
+    var settings: Dictionary = get_document("explorations").settings
+    for key in ["pixels_per_meter", "interaction_radius", "movement_scale", "projectile_speed_mps", "enemy_radius_px", "projectile_radius_px"]:
+        if not (settings.get(key) is int or settings.get(key) is float) or not is_finite(settings[key]) or settings[key] <= 0:
+            errors.append("explorations.json.settings.%s must be positive" % key)
+    for id in get_table("weapons"):
+        var weapon := get_row("weapons", id)
+        for key in ["damage", "ammo_cost_per_shot"]:
+            if not weapon.get(key, "").is_valid_int() or int(weapon[key]) <= 0:
+                errors.append("weapons.csv.%s.%s must be a positive integer" % [id, key])
+        for key in ["range_meters", "fire_interval_seconds"]:
+            if not _is_number(weapon.get(key)) or not is_finite(float(weapon[key])) or float(weapon[key]) <= 0:
+                errors.append("weapons.csv.%s.%s must be positive" % [id, key])
+    for id in get_table("enemies"):
+        var row := get_row("enemies", id)
+        for key in ["warning_seconds", "attack_interval_seconds", "attack_range_meters"]:
+            if not _is_number(row.get(key)) or float(row[key]) <= 0:
+                errors.append("enemies.csv.%s.%s must be positive" % [id, key])
+        if float(row.get("warning_seconds", 0)) > float(row.get("attack_interval_seconds", 0)):
+            errors.append("enemies.csv.%s.warning_seconds exceeds attack interval" % id)
+    var debug := get_document("debug")
+    for key in ["development_mode", "allow_reload_config"]:
+        if not debug.get(key) is bool:
+            errors.append("debug.json.%s must be boolean" % key)
+    if not debug.get("commands") is Dictionary:
+        errors.append("debug.json.commands missing or invalid")
+        return
+    var commands: Dictionary = debug.commands
+    if not _positive_integer(commands.get("add_resource_default_amount")):
+        errors.append("debug.json.commands.add_resource_default_amount invalid")
+    var repair: Variant = commands.get("restore_train_damage_rate")
+    if not _is_number(repair) or float(repair) <= 0 or float(repair) > 1:
+        errors.append("debug.json.commands.restore_train_damage_rate invalid")

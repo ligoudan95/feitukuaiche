@@ -1,5 +1,7 @@
 extends Control
 
+var debug_box: VBoxContainer
+var guidance_label: Label
 var status_label: Label
 var inventory_label: Label
 var train_label: Label
@@ -14,6 +16,8 @@ var selected_module_id := ""
 
 func _ready() -> void:
 	_build_ui()
+	status_label.text = App.save_notice
+	App.save_notice = ""
 	_refresh()
 
 func _build_ui() -> void:
@@ -29,12 +33,17 @@ func _build_ui() -> void:
 	margin.add_theme_constant_override("margin_bottom", 24)
 	add_child(margin)
 	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 14)
+	root.add_theme_constant_override("separation", 7)
 	margin.add_child(root)
 	var title := Label.new()
 	title.text = "废土驾驶列车  /  火车整备"
 	title.add_theme_font_size_override("font_size", 26)
 	root.add_child(title)
+	guidance_label = Label.new()
+	guidance_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	guidance_label.modulate = Color("8edac8")
+	guidance_label.add_theme_font_size_override("font_size", 18)
+	root.add_child(guidance_label)
 	status_label = Label.new()
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status_label.modulate = Color(0.85, 0.75, 0.45)
@@ -54,6 +63,8 @@ func _build_ui() -> void:
 	left_scroll.add_child(left)
 	var action_row := HBoxContainer.new()
 	left.add_child(action_row)
+	debug_box = VBoxContainer.new()
+	left.add_child(debug_box)
 	_add_button(action_row, "保存", _on_save)
 	_add_button(action_row, "读取", _on_load)
 	_add_button(action_row, "新游戏", _on_reset)
@@ -131,6 +142,8 @@ func _refresh() -> void:
 	inventory_label.text = "\n".join(inventory_lines)
 	var train_summary: Dictionary = App.train_service.get_train_summary()
 	train_label.text = "重量 %.1f\n结构 %.1f\n电力 %.1f / %.1f\n燃料 %d" % [train_summary.get("total_weight", 0.0), train_summary.get("total_structure", 0.0), train_summary.get("total_power_used", 0.0), train_summary.get("total_power_output", 0.0), train_summary.get("fuel_amount", 0)]
+	guidance_label.text = App.data_registry.label(App.quest_service.next_step())
+	_refresh_debug()
 	_refresh_travel()
 	_refresh_party()
 	_refresh_quests()
@@ -140,8 +153,14 @@ func _refresh() -> void:
 		var summary: Dictionary = App.train_service.get_car_summary(index)
 		var card := VBoxContainer.new()
 		cars_container.add_child(card)
+		var profile = preload("res://scripts/train_profile.gd").new()
+		profile.name = "Profile_" + str(index)
+		profile.summary = summary
+		profile.selected = index == selected_car_index
+		card.add_child(profile)
 		var button := Button.new()
 		button.text = "%d  %s\n结构 %.0f  重量 %.1f  电力 %.0f/%.0f\n模块 %s" % [index + 1, summary.get("display_name", ""), summary.get("structure", 0.0), summary.get("weight", 0.0), summary.get("power_used", 0.0), summary.get("power_output", 0.0), _module_names(summary.get("installed_modules", []))]
+		button.text += "\n" + App.data_registry.label("car") % [roundi(summary.condition * 100), summary.installed_modules.size(), summary.install_slots]
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		button.toggle_mode = true
@@ -218,13 +237,6 @@ func _refresh_travel() -> void:
 		destination_button.pressed.connect(_start_travel.bind(preview.get("destination_id", "")))
 		travel_container.add_child(destination_button)
 	_add_exploration_entry(current_id)
-	if current_id == "ash_station" and App.game_state.get("pending_travel", {}).is_empty():
-		var guidance := Label.new()
-		guidance.text = "先选择旧货场路线，处理断轨事件后才能进入俯视角战场。"
-		guidance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		guidance.modulate = Color(0.95, 0.78, 0.38)
-		guidance.add_theme_font_size_override("font_size", 15)
-		travel_container.add_child(guidance)
 
 func _add_exploration_entry(current_id: String) -> void:
 	if current_id != "old_yard" or not App.game_state.get("pending_travel", {}).is_empty() or App.exploration_service.is_active():
@@ -329,6 +341,7 @@ func _confirm_install() -> void:
 		return
 	var result: Dictionary = App.train_service.install_module(selected_car_index, selected_module_id)
 	if result.get("ok", false):
+		App.sounds.play("install")
 		status_label.text = "已安装 %s" % App.data_registry.get_row("train_modules", selected_module_id).get("display_name", selected_module_id)
 		selected_module_id = ""
 	else:
@@ -358,11 +371,16 @@ func _on_load() -> void:
 	if result.ok:
 		selected_car_index = 0
 		selected_module_id = ""
-	status_label.text = "已读取存档" if result.get("ok", false) else "读取失败  %s" % result.get("error", "未知错误")
+		status_label.text = "已读取存档" if result.notice.is_empty() else result.notice
+	else:
+		status_label.text = "读取失败  %s" % result.error
 	_refresh()
 
 func _on_reset() -> void:
-	App.reset_game()
+	var result := App.reset_game()
+	if not result.ok:
+		status_label.text = result.error
+		return
 	selected_car_index = 0
 	selected_module_id = ""
 	status_label.text = "已恢复初始火车状态"
@@ -420,6 +438,8 @@ func _refresh_quests() -> void:
 	var last: Dictionary = App.game_state.get("last_exploration_result", {})
 	if App.travel_service.get_current_node_id() != "old_yard":
 		last = {}
+	if not last.get("resources", {}).is_empty():
+		_note(quest_box, App.data_registry.label("loot") % App.data_registry.describe_resources(last.resources))
 	if last.get("status") == "failed":
 		_note(quest_box, "队伍倒地，已返回火车。保留任务物品，可再次探索。", true)
 	elif last.has("recovery"):
@@ -449,10 +469,53 @@ func _refresh_quests() -> void:
 
 func _claim(id: String) -> void:
 	var result: Dictionary = App.quest_service.claim_reward(id)
+	if result.ok and not result.get("already_claimed", false):
+		App.sounds.play("claim")
 	status_label.text = "任务奖励已领取" if result.ok else result.error
 	_refresh()
 
 func _open_relay() -> void:
 	var result: Dictionary = App.quest_service.unlock_red_relay()
 	status_label.text = "红沙中继站已开放，可以出发" if result.ok else result.error
+	_refresh()
+
+func _refresh_debug() -> void:
+	for child in debug_box.get_children():
+		child.queue_free()
+	if not App.debug_available() and not App.in_debug():
+		return
+	var config = App.data_registry
+	_add_button(debug_box, config.label("debug_exit" if App.in_debug() else "debug"), _toggle_debug)
+	if not App.in_debug():
+		return
+	guidance_label.text = config.label("debug_active") + "    /    " + guidance_label.text
+	if not App.debug_available():
+		return
+	var row := HBoxContainer.new()
+	debug_box.add_child(row)
+	var picker := OptionButton.new()
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(picker)
+	for id in config.get_table("resources"):
+		var resource: Dictionary = config.get_row("resources", id)
+		if resource.category != "quest":
+			picker.add_item(resource.display_name)
+			picker.set_item_metadata(picker.item_count - 1, id)
+	_add_button(row, config.label("debug_add"), func(): _debug("debug_add", picker.get_selected_metadata()))
+	var actions := HFlowContainer.new()
+	debug_box.add_child(actions)
+	for key in ["debug_repair", "debug_unlock", "debug_reload"]:
+		if key != "debug_reload" or config.get_document("debug").allow_reload_config:
+			_add_button(actions, config.label(key), _debug.bind(key))
+
+func _toggle_debug() -> void:
+	if App.toggle_debug():
+		selected_module_id = ""
+		selected_car_index = 0
+		status_label.text = ""
+		_refresh()
+
+func _debug(command: String, resource_id := "") -> void:
+	var result := App.debug_command(command, resource_id)
+	status_label.text = App.data_registry.label("debug_ok") if result.ok else result.error
 	_refresh()

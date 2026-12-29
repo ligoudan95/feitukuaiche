@@ -201,3 +201,7 @@ func _costs_to_dictionary(costs: Array) -> Dictionary:
     for cost in costs:
         result[cost.get("resource_id", "")] = int(cost.get("amount", 0))
     return result
+
+func debug_open_node(id: String) -> void:
+    if not registry.get_row("maps", id).is_empty() and not state.unlocked_nodes.has(id):
+        state.unlocked_nodes.append(id)

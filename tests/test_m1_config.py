@@ -94,3 +94,15 @@ def test_config_reject_duplicate_json_ids():
 
     for path in CONFIG.glob("*.json"):
         json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
+
+
+def test_m5_feedback_configuration():
+    exploration = read_json("explorations.json")
+    assert exploration["version"] == 4
+    assert all(exploration["settings"][key] > 0 for key in ("interaction_radius", "pixels_per_meter", "movement_scale", "projectile_speed_mps", "enemy_radius_px", "projectile_radius_px"))
+    for enemy in read_csv("enemies.csv"):
+        assert 0 < float(enemy["warning_seconds"]) <= float(enemy["attack_interval_seconds"])
+    labels = read_json("feedback.json")["text"]
+    assert all(text.strip() for text in labels.values())
+    for key, values in {"hit": (12,), "kill": ("劫掠者",), "vitals": (75, 12), "car": (95, 1, 3), "search": ("箱",), "return": (12.5,), "loot": ("废料",), "found": ("图纸",)}.items():
+        assert labels[key] % values
