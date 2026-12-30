@@ -46,8 +46,21 @@ func preview_route(destination_id: String) -> Dictionary:
     var has_requirement := requirement.is_empty() or has_installed_module(requirement)
     var fuel_cost := _calculate_fuel_cost(destination)
     var event_id := String(route.get("event_id", ""))
+    var fuel := int(state.train.fuel_amount)
+    var reason := ""
+    if not state.pending_travel.is_empty() or not state.get("exploration", {}).is_empty():
+        reason = "请先完成当前行程或探索"
+    elif not has_requirement:
+        reason = "需要安装%s" % registry.get_row("train_modules", requirement).display_name
+    elif fuel < fuel_cost:
+        reason = "燃料不足，还缺 %d" % (fuel_cost - fuel)
+    var event: Dictionary = registry.get_document("events").events.get(event_id, {})
     return {
         "ok": true,
+        "from_node": get_current_node_id(), "travel_counter": int(state.travel_counter),
+        "blocked_reason": reason, "party": state.active_companions.duplicate(),
+        "event_name": event.get("display_name", ""),
+        "options": _option_views(event, fuel_cost, fuel - fuel_cost),
         "destination_id": destination_id,
         "display_name": destination.get("display_name", destination_id),
         "route_id": String(route.get("id", "")),
@@ -57,33 +70,28 @@ func preview_route(destination_id: String) -> Dictionary:
         "event_id": event_id,
         "required_module_id": requirement,
         "has_requirement": has_requirement,
-        "can_afford_fuel": int(state.get("train", {}).get("fuel_amount", 0)) >= fuel_cost,
-        "current_fuel": int(state.get("train", {}).get("fuel_amount", 0))
+        "can_afford_fuel": fuel >= fuel_cost,
+        "current_fuel": fuel
     }
 
-func start_travel(destination_id: String) -> Dictionary:
-    if not state.get("exploration", {}).is_empty():
-        return {"ok": false, "error": "探索中不能出发"}
+func start_travel(destination_id: String, quote: Dictionary = {}) -> Dictionary:
     var preview: Dictionary = preview_route(destination_id)
     if not preview.get("ok", false):
         return preview
-    if not preview.get("has_requirement", false):
-        return {"ok": false, "error": "缺少进入所需模块"}
-    if not state.get("pending_travel", {}).is_empty():
-        return {"ok": false, "error": "已有一段旅程正在处理"}
+    if not quote.is_empty() and preview != quote:
+        return {"ok": false, "error": "路线或整备情况已变化，请重新确认"}
+    if not preview.blocked_reason.is_empty():
+        return {"ok": false, "error": preview.blocked_reason, "required_fuel": preview.fuel_cost}
     var fuel_cost := int(preview.get("fuel_cost", 0))
-    if int(state.get("train", {}).get("fuel_amount", 0)) < fuel_cost:
-        return {"ok": false, "error": "燃料不足", "required_fuel": fuel_cost}
     state["train"]["fuel_amount"] = int(state["train"].get("fuel_amount", 0)) - fuel_cost
     state["travel_counter"] = int(state.get("travel_counter", 0)) + 1
     var travel_id := "travel_%d" % int(state["travel_counter"])
-    var route: Dictionary = _find_route(get_current_node_id(), destination_id)
-    var event_id := String(route.get("event_id", ""))
+    var event_id: String = preview.event_id
     state["pending_travel"] = {
         "travel_id": travel_id,
         "from_node": get_current_node_id(),
         "to_node": destination_id,
-        "route_id": route.get("id", ""),
+        "route_id": preview.route_id,
         "fuel_cost": fuel_cost,
         "event_id": event_id,
         "status": "event_pending" if not event_id.is_empty() else "arrived"
@@ -100,40 +108,57 @@ func get_pending_event() -> Dictionary:
     return registry.get_document("events").get("events", {}).get(pending.get("event_id", ""), {})
 
 func get_event_options() -> Array[Dictionary]:
-    return get_pending_event().get("options", [])
+    return _option_views(get_pending_event(), int(state.pending_travel.get("fuel_cost", 0)), int(state.train.fuel_amount))
 
-func resolve_pending_event(option_id: String) -> Dictionary:
+func _option_views(event: Dictionary, paid_fuel: int, available_fuel: int) -> Array[Dictionary]:
+    var result: Array[Dictionary] = []
+    for item in event.get("options", []):
+        var costs := _costs_to_dictionary(item.costs)
+        var extra := ceili(paid_fuel * (float(item.get("fuel_multiplier", 1.0)) - 1.0))
+        var required: String = item.get("requires_companion_id", "")
+        var member: String = registry.get_row("companions", required).get("display_name", "")
+        var reasons: Array[String] = []
+        if not required.is_empty() and required not in state.active_companions:
+            reasons.append("需要%s出战" % member)
+        for id in costs:
+            var missing: int = costs[id] - inventory.get_amount(id)
+            if missing > 0:
+                reasons.append("缺%s ×%d" % [registry.get_row("resources", id).display_name, missing])
+        if extra > maxi(0, available_fuel):
+            reasons.append("缺燃料 ×%d" % (extra - maxi(0, available_fuel)))
+        result.append({"id": item.id, "display_name": item.display_name, "costs": costs,
+            "time_seconds": item.time_seconds, "damage_rate": item.get("damage_rate", 0.0),
+            "extra_fuel": extra, "member": member, "blocked_reason": "，".join(reasons)})
+    return result
+
+func resolve_pending_event(option_id: String, travel_id := "") -> Dictionary:
     var pending: Dictionary = state.get("pending_travel", {})
     if pending.is_empty() or pending.get("status", "") != "event_pending":
         return {"ok": false, "error": "没有待处理的铁路事件"}
-    var event: Dictionary = get_pending_event()
+    if not travel_id.is_empty() and pending.get("travel_id") != travel_id:
+        return {"ok": false, "error": "行程已变化"}
     var selected: Dictionary = {}
-    for option in event.get("options", []):
+    var options := get_event_options()
+    var recorded: Dictionary = {}
+    for i in options.size():
+        var option := options[i]
         if option.get("id", "") == option_id:
             selected = option
+            recorded = get_pending_event().options[i]
             break
     if selected.is_empty():
         return {"ok": false, "error": "铁路事件选项不存在"}
-    var required_companion := String(selected.get("requires_companion_id", ""))
-    if not required_companion.is_empty() and not state.get("active_companions", []).has(required_companion):
-        return {"ok": false, "error": "需要队友 %s 在出战队伍中" % required_companion}
-    var costs: Dictionary = _costs_to_dictionary(selected.get("costs", []))
-    if not inventory.can_afford(costs):
-        return {"ok": false, "error": "资源不足"}
-    var extra_fuel := 0
-    var fuel_multiplier := float(selected.get("fuel_multiplier", 1.0))
-    if fuel_multiplier > 1.0:
-        extra_fuel = int(ceil(float(pending.get("fuel_cost", 0)) * (fuel_multiplier - 1.0)))
-        if int(state.get("train", {}).get("fuel_amount", 0)) < extra_fuel:
-            return {"ok": false, "error": "绕路所需额外燃料不足", "required_fuel": extra_fuel}
-    var payment: Dictionary = inventory.spend_costs(costs)
+    if not selected.blocked_reason.is_empty():
+        return {"ok": false, "error": selected.blocked_reason}
+    var extra_fuel: int = selected.extra_fuel
+    var payment: Dictionary = inventory.spend_costs(selected.costs)
     if not payment.get("ok", false):
         return payment
     state["train"]["fuel_amount"] = int(state["train"].get("fuel_amount", 0)) - extra_fuel
-    _complete_travel(selected)
+    _complete_travel(recorded, extra_fuel)
     return {"ok": true, "option_id": option_id, "extra_fuel": extra_fuel, "damage_rate": selected.get("damage_rate", 0.0)}
 
-func _complete_travel(result: Dictionary) -> void:
+func _complete_travel(result: Dictionary, extra_fuel := 0) -> void:
     var pending: Dictionary = state.get("pending_travel", {})
     var damage_rate := float(result.get("damage_rate", 0.0))
     if damage_rate > 0.0:
@@ -149,9 +174,9 @@ func _complete_travel(result: Dictionary) -> void:
         "travel_id": pending.get("travel_id", ""),
         "from_node": pending.get("from_node", ""),
         "to_node": pending.get("to_node", ""),
-        "option_id": result.get("option_id", ""),
+        "option_id": result.get("id", result.get("option_id", "")),
         "fuel_cost": pending.get("fuel_cost", 0),
-        "extra_fuel": result.get("extra_fuel", 0),
+        "extra_fuel": extra_fuel,
         "damage_rate": damage_rate
     })
     state["travel_history"] = history

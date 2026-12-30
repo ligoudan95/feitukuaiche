@@ -122,16 +122,7 @@ func _validate_m1_contract() -> void:
             var event_id: String = route.get("event_id", "")
             if not event_id.is_empty() and not documents.get("events", {}).get("events", {}).has(event_id):
                 errors.append("routes.%s.event_id references missing event %s" % [route_id, event_id])
-    for event_id in documents.get("events", {}).get("events", {}):
-        var event: Dictionary = documents["events"]["events"][event_id]
-        for option in event.get("options", []):
-            var companion_id: String = option.get("requires_companion_id", "")
-            if not companion_id.is_empty() and not tables.get("companions", {}).has(companion_id):
-                errors.append("events.%s option %s requires missing companion %s" % [event_id, option.get("id", ""), companion_id])
-            for cost in option.get("costs", []):
-                var resource_id: String = cost.get("resource_id", "")
-                if not tables.get("resources", {}).has(resource_id):
-                    errors.append("events.%s option %s references missing resource %s" % [event_id, option.get("id", ""), resource_id])
+    _validate_rail_events()
     if not documents.has("explorations"):
         errors.append("M3 required document explorations is missing")
     else:
@@ -159,6 +150,54 @@ func _validate_m1_contract() -> void:
         for field in ["weight", "power_draw", "structure_bonus", "capacity_bonus", "travel_fuel_multiplier", "repair_cost_scrap", "repair_cost_parts", "install_cost_credit", "install_cost_scrap", "install_cost_parts"]:
             if not _is_number(row.get(field, "")):
                 errors.append("train_modules.%s.%s must be numeric" % [row_id, field])
+
+func _validate_rail_events() -> void:
+    var events: Dictionary = get_document("events").get("events", {})
+    var routes: Dictionary = get_document("routes").get("routes", {})
+    for id in routes:
+        var event_id: String = routes[id].get("event_id", "")
+        if event_id.is_empty():
+            continue
+        var event: Dictionary = events.get(event_id, {})
+        if not event.get("options") is Array or event.options.is_empty():
+            errors.append("routes.%s.event_id missing events.%s.options" % [id, event_id])
+            continue
+        if not event.get("display_name") is String or not event.get("description_text") is String:
+            errors.append("events.%s.display_name or description_text missing" % event_id)
+        var seen := {}
+        for i in event.options.size():
+            var option: Variant = event.options[i]
+            var key := "events.%s.options[%d]" % [event_id, i]
+            if not option is Dictionary or not option.get("id") is String or option.id.is_empty() or seen.has(option.id):
+                errors.append(key + ".id invalid or duplicate")
+                continue
+            seen[option.id] = true
+            if not option.get("display_name") is String or option.display_name.is_empty():
+                errors.append(key + ".display_name missing")
+            var member: Variant = option.get("requires_companion_id", "")
+            if member != "" and not get_table("companions").has(member):
+                errors.append(key + ".requires_companion_id unknown")
+            if not _positive_integer(option.get("time_seconds")):
+                errors.append(key + ".time_seconds must be positive")
+            var damage: Variant = option.get("damage_rate", 0)
+            if not (damage is float or damage is int) or not is_finite(damage) or damage < 0 or damage > 1:
+                errors.append(key + ".damage_rate must be in [0,1]")
+            var multiplier: Variant = option.get("fuel_multiplier", 1)
+            if not (multiplier is float or multiplier is int) or not is_finite(multiplier) or multiplier < 1:
+                errors.append(key + ".fuel_multiplier must be at least 1")
+            if not option.get("costs") is Array:
+                errors.append(key + ".costs must be an array")
+                continue
+            var resources := {}
+            for j in option.costs.size():
+                var cost: Variant = option.costs[j]
+                var path := key + ".costs[%d]" % j
+                if not cost is Dictionary or not get_table("resources").has(cost.get("resource_id")) or resources.has(cost.resource_id):
+                    errors.append(path + ".resource_id unknown or duplicate")
+                    continue
+                resources[cost.resource_id] = true
+                if cost.get("amount") != 0 and not _positive_integer(cost.get("amount")):
+                    errors.append(path + ".amount must be a nonnegative integer")
 
 func _validate_refits() -> void:
     var initial: Dictionary = get_document("initial_state").get("state", {})

@@ -23,6 +23,9 @@ func _init() -> void:
     _run_test("连续存档备份", _test_save_backup)
     _run_test("损坏正式存档回退备份", _test_corrupt_save_fallback)
     _run_test("路线预览与燃料计算", _test_route_preview)
+    _run_test("发车报价复核与事件缺口", _test_route_quote)
+    _run_test("断轨四项报价与行程记录", _test_rail_outcomes)
+    _run_test("断轨配置错误定位", _test_rail_config)
     _run_test("麦的断轨抢修", _test_engineer_rail_repair)
     _run_test("断轨失败恢复", _test_search_parts_damage_recovery)
     _run_test("旅行重复请求拒绝", _test_duplicate_travel_rejected)
@@ -305,6 +308,77 @@ func _test_corrupt_save_fallback() -> Dictionary:
     for path in [save_path, temp_path, backup_path]:
         if FileAccess.file_exists(path):
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+    return {"ok": true}
+
+func _test_route_quote() -> Dictionary:
+    var c := _new_context()
+    var original: Dictionary = c.state.duplicate(true)
+    var quote: Dictionary = c.travel.preview_route("old_yard")
+    if not quote.ok or quote.options.size() != 4 or original != c.state:
+        return {"ok": false, "error": "预览改变起始状态或缺选项"}
+    c.state.active_companions = ["scout_ren"]
+    var changed: Dictionary = c.state.duplicate(true)
+    if c.travel.start_travel("old_yard", quote).ok or c.state != changed:
+        return {"ok": false, "error": "出战名单变更后旧报价仍能发车"}
+    c.state.train.fuel_amount = 4
+    quote = c.travel.preview_route("old_yard")
+    if quote.blocked_reason.is_empty() or c.travel.start_travel("old_yard", quote).ok:
+        return {"ok": false, "error": "油耗不足未拦截"}
+    c.state.train.fuel_amount = 5
+    c.state.inventory.mechanical_part = 0
+    quote = c.travel.preview_route("old_yard")
+    if not c.travel.start_travel("old_yard", quote).ok or c.travel.get_event_options() != quote.options:
+        return {"ok": false, "error": "预览与实际事件缺口不符"}
+    changed = c.state.duplicate(true)
+    var missing_id := changed.duplicate(true)
+    missing_id.pending_travel.erase("travel_id")
+    if SaveServiceScript.new(c.registry).valid_state(missing_id):
+        return {"ok": false, "error": "缺失行程编号仍能载入"}
+    for item in quote.options:
+        if item.id == "search_parts":
+            continue
+        if item.blocked_reason.is_empty() or c.travel.resolve_pending_event(item.id).ok or changed != c.state:
+            return {"ok": false, "error": "不可用选项未阻止 " + item.id}
+    return {"ok": c.travel.resolve_pending_event("search_parts").ok and c.state.current_node_id == "old_yard"}
+
+func _test_rail_outcomes() -> Dictionary:
+    var expected := {"pay_parts": [2, 25, 1.0], "engineer_repair": [4, 25, 1.0],
+        "search_parts": [6, 25, 0.95], "detour": [6, 22, 1.0]}
+    for id in expected:
+        var c := _new_context()
+        var quote: Dictionary = c.travel.preview_route("old_yard")
+        var start: Dictionary = c.travel.start_travel("old_yard", quote)
+        if not start.ok or c.travel.resolve_pending_event(id, "other_trip").ok:
+            return {"ok": false, "error": "未核对行程"}
+        var result: Dictionary = c.travel.resolve_pending_event(id, start.travel_id)
+        if not result.ok or c.state.travel_history.size() != 1:
+            return {"ok": false, "error": "未完成行程 " + id}
+        var record: Dictionary = c.state.travel_history[0]
+        if record.option_id != id or record.extra_fuel != 25 - expected[id][1] or record.fuel_cost != quote.fuel_cost:
+            return {"ok": false, "error": "历史费用或选项错误 " + id}
+        if c.state.inventory.mechanical_part != expected[id][0] or c.state.train.fuel_amount != expected[id][1]:
+            return {"ok": false, "error": "材料或油耗不符 " + id}
+        for car in c.state.train.cars:
+            if not is_equal_approx(car.condition, expected[id][2]):
+                return {"ok": false, "error": "车况变化不符 " + id}
+        var after: Dictionary = c.state.duplicate(true)
+        if c.travel.resolve_pending_event(id, start.travel_id).ok or c.state != after:
+            return {"ok": false, "error": "重复处理 " + id}
+    return {"ok": true}
+
+func _test_rail_config() -> Dictionary:
+    var registry = _new_context().registry
+    var options: Array = registry.get_document("events").events.broken_rail.options
+    options[0].costs[0].amount = -1
+    options[1].requires_companion_id = "unknown"
+    options[2].damage_rate = 2
+    options[3].fuel_multiplier = -1
+    options.append(options[0].duplicate(true))
+    registry._validate_rail_events()
+    var errors := " / ".join(registry.get_errors())
+    for field in ["[0].costs[0].amount", "[1].requires_companion_id", "[2].damage_rate", "[3].fuel_multiplier", "[4].id"]:
+        if not errors.contains("events.broken_rail.options" + field):
+            return {"ok": false, "error": "未定位铁路配置错误 " + field}
     return {"ok": true}
 
 func _test_route_preview() -> Dictionary:

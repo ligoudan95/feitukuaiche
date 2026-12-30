@@ -42,7 +42,7 @@ foreach ($phase in @("departure", "yard", "relay")) {
     }
 }
 
-$sceneOutput = (& $GodotPath --headless --path (Get-Location).Path --quit-after 600 --scene res://tests/SceneValidation.tscn 2>&1 | Out-String)
+$sceneOutput = (& $GodotPath --headless --path (Get-Location).Path --quit-after 1200 --scene res://tests/SceneValidation.tscn 2>&1 | Out-String)
 Write-Output $sceneOutput
 if ($LASTEXITCODE -ne 0 -or $sceneOutput -notmatch "Headless scene validation passed") {
     throw "第二层场景交互测试失败"

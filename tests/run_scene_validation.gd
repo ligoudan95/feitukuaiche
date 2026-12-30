@@ -68,6 +68,8 @@ func _run() -> void:
             _check(not App.debug_command("debug_reload").ok, "禁用重载仍可操作")
         await _press("铁路图")
         await _press("前往旧货场")
+        await _press("确认发车")
+        await _wait_for_arrival()
         await _press("寻找替代零件")
         _check(main_scene.profile.cars[0].condition < 1.0, "损伤外观状态未更新")
         await _press("调试面板")
@@ -85,7 +87,7 @@ func _run() -> void:
     await _press("休整中  ·  苏")
     _check(App.game_state.active_companions == ["engineer_mai", "medic_su"], "通过界面替换队友失败")
     await _press("铁路图")
-    await _press("前往旧货场")
+    await _departure_checks(scene_tree.current_scene, saves)
     _check(scene_tree.current_scene.profile.blocked and _find_button(scene_tree.current_scene, "工坊车厢").disabled, "断轨期间仍可改造")
     await _press("暂停")
     await _press("返回标题")
@@ -159,6 +161,9 @@ func _run() -> void:
     await _press("读取")
     _check(App.game_state.inventory.credit == 380 and _find_button(scene_tree.current_scene, "领取 · 旧货场寻图") == null, "读档后重复领取")
     await _press("前往红沙中继站")
+    _check(App.game_state.current_node_id == "old_yard" and App.game_state.train.fuel_amount == 25, "红沙预览提前扣油")
+    await _press("确认发车")
+    await _wait_for_arrival()
     _check(App.travel_service.get_current_node_id() == "red_relay", "没有抵达红沙")
     await _press("前往任务领奖")
     await _press("领取 · 红沙来讯")
@@ -171,6 +176,12 @@ func _run() -> void:
     await _press("新游戏")
     await _press("确认覆盖并开始")
     await _press("前往旧货场")
+    await _press("确认发车")
+    _check(saves.load_state().state.pending_travel.fuel_cost == 5, "演出前未保存行程")
+    await _press("暂停")
+    await _press("返回标题")
+    await _press("继续游戏")
+    _check(scene_tree.current_scene.page == "event" and App.game_state.train.fuel_amount == 25, "途中退出后重放发车")
     await _press("派麦抢修")
     await _press("进入旧货场")
     level = scene_tree.current_scene
@@ -264,6 +275,7 @@ func _title_checks(saves: TestSave) -> void:
                 _check(_find_button(scene_tree.current_scene, "前往旧货场") != null, "初始档缺少旧货场")
             "departure":
                 _check(App.game_state.train.fuel_amount == 25 and _find_button(scene_tree.current_scene, "派麦抢修") != null, "未恢复断轨选项")
+                await _limited_trip_checks(scene_tree.current_scene, saves)
             "yard":
                 _check(App.game_state.inventory.credit == 380 and _find_button(scene_tree.current_scene, "前往红沙") != null, "装台档无法前往红沙")
                 await _refit_checks(scene_tree.current_scene, saves)
@@ -325,6 +337,99 @@ func _title_checks(saves: TestSave) -> void:
     _check(App.game_state.is_empty() and saves.load_state().state.current_node_id == "old_yard", "覆盖失败丢失旧进度")
     saves.fail_write = false
 
+func _limited_trip_checks(main, saves: TestSave) -> void:
+    var limited: Dictionary = App.game_state.duplicate(true)
+    limited.active_companions = ["scout_ren"]
+    limited.inventory.mechanical_part = 0
+    limited.train.fuel_amount = 2
+    _check(saves.save_state(limited).ok, "断轨缺口样本保存失败")
+    await _press("读取")
+    _check(main.page == "event" and main.rail_map.visible, "旧档未直达事件")
+    var reasons := {"派麦抢修": "需要麦出战", "直接支付材料": "缺机械零件", "绕路前进": "缺燃料 ×1"}
+    for name_part in reasons:
+        var option := _find_button(main, name_part)
+        _check(option.disabled and option.text.contains(reasons[name_part]), "未显示断轨缺口 " + name_part)
+    var alternative := _find_button(main, "寻找替代零件")
+    var point := alternative.get_global_rect().get_center()
+    _left_click_event(point, true)
+    _left_click_event(point, false)
+    alternative.pressed.emit()
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    var stored: Dictionary = saves.load_state().state
+    _check(main.profile.visible and not App.exploration_service.is_active() and main.page == "train", "处理后未停靠或自动下车")
+    _check(stored.train.fuel_amount == 2 and stored.travel_history.size() == 1 and stored.travel_history[0].option_id == "search_parts", "断轨续玩重复扣费或记录错误")
+    _check(is_equal_approx(stored.train.cars[0].condition, 0.95) and stored.pending_travel.is_empty(), "重复请求导致重复损伤")
+
+func _wait_for_arrival() -> void:
+    for frame in 180:
+        if not scene_tree.current_scene.moving:
+            break
+        await scene_tree.process_frame
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    _check(not scene_tree.current_scene.moving, "行车过渡超时")
+
+func _departure_checks(main, saves: TestSave) -> void:
+    var before: Dictionary = App.game_state.duplicate(true)
+    var file := FileAccess.get_file_as_string(saves.path)
+    _check(main.rail_map.visible and not main.profile.visible, "铁路图未单独显示")
+    var original := scene_tree.root.size
+    for viewport in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1080)]:
+        scene_tree.root.size = viewport
+        for frame in 4:
+            await scene_tree.process_frame
+        for stop in main.rail_map.stops.values():
+            _check(main.rail_map.get_global_rect().encloses(stop.get_global_rect()), "站点超出铁路图 " + str(viewport))
+    scene_tree.root.size = original
+    for frame in 4:
+        await scene_tree.process_frame
+    for stop in ["red_relay", "old_yard"]:
+        var target: Vector2 = main.rail_map.stops[stop].get_global_rect().get_center()
+        _left_click_event(target, true)
+        _left_click_event(target, false)
+        await scene_tree.process_frame
+        await scene_tree.process_frame
+        _check(main.destination == stop and _find_button(main, "确认发车") == null, "选站未生效或绕过预览")
+        if stop == "red_relay":
+            _check(_find_button(main, "前往红沙") == null, "跨站发车")
+    await _press("前往旧货场")
+    _check(main.route_quote.fuel_cost == 5 and main.route_quote.options.size() == 4, "发车报价或事件选项缺失")
+    await _escape()
+    _check(main.page == "route" and main.destination == "old_yard" and main.route_quote.is_empty(), "取消发车丢失选线")
+    _check(before == App.game_state and FileAccess.get_file_as_string(saves.path) == file, "取消发车消耗或改档")
+    await _press("前往旧货场")
+    var confirm := _find_button(main, "确认发车")
+    saves.fail_write = true
+    confirm.pressed.emit()
+    confirm.pressed.emit()
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    _check(main.moving and main.profile.visible and main.profile.track_motion > 0 and main.load_button.disabled, "发车过渡未锁定操作")
+    var nose: float = main.profile.cab_rect().end.x
+    var tail: float = main.profile.car_rect(1).position.x
+    var scenery: float = main.profile.track_motion
+    for frame in 6:
+        await scene_tree.process_frame
+    _check(main.profile.cab_rect().end.x > nose and main.profile.car_rect(1).position.x > tail, "列车应整列向右行驶")
+    _check(main.profile.track_motion > scenery and main.profile.cab_rect().end.x <= main.profile.size.x, "行驶背景偏移或车头边界异常")
+    await _escape()
+    var offset: float = main.profile.track_motion
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    _check(scene_tree.paused and is_equal_approx(offset, main.profile.track_motion), "暂停后列车继续移动")
+    await _escape()
+    await _wait_for_arrival()
+    _check(main.page == "event" and main.rail_map.cards.get_child_count() == 4, "断轨四项未同时显示")
+    _check(App.game_state.travel_counter == 1 and App.game_state.train.fuel_amount == 25, "重复发车扣油")
+    _check(App.unsaved and main.status_label.text.contains("手动重试") and FileAccess.get_file_as_string(saves.path) == file, "写盘失败未保留内存和原档")
+    saves.fail_write = false
+    await _press("保存")
+    _check(saves.load_state().state.pending_travel.fuel_cost == 5, "发车后未保存已付油耗")
+    _check(_find_button(main, "绕路前进").text.contains("额外燃料 −3"), "绕路油耗不符")
+    for option in main.rail_map.cards.get_children():
+        _check(main.rail_map.get_global_rect().encloses(option.get_global_rect()), "断轨选项越界")
+
 func _refit_checks(main, saves: TestSave) -> void:
     await _press("2  工坊车厢")
     await _click_train(main.profile, main.profile.slot_rect(0).get_center())
@@ -383,8 +488,13 @@ func _train_checks(main, saves: TestSave) -> void:
         print("Train layout ", window.size, " stage ", profile.size, " pan ", profile.max_scroll())
         _check(main.side_scroll.get_global_rect().end.x <= main.size.x and main.navigation.get_global_rect().end.y <= main.size.y, "面板越界 " + str(viewport))
         _check(profile.max_scroll() > 0 and rect.has_point(profile.car_rect(1).get_center()), "工坊或横向拖动不可用")
-        await _drag_train(profile, profile.car_rect(1).get_center(), Vector2.LEFT * profile.size.x * 0.5)
-        _check(profile.focused == -1 and is_equal_approx(profile.scroll, profile.max_scroll()), "向左拖动误选或越界")
+        _check(rect.encloses(profile.cab_rect()) and profile.car_rect(1).end.x < profile.car_rect(0).position.x and profile.car_rect(0).end.x < profile.cab_rect().position.x, "列车应从左至右排列工坊、货运、车头")
+        _check(main.car_buttons.get_child(0).text.begins_with("2  工坊") and main.car_buttons.get_child(1).text.begins_with("1  货运") and main.car_buttons.get_child(2).text == "车头", "导航与列车顺序不一致")
+        await _click_train(profile, profile.cab_rect().get_center())
+        _check(main.page == "cab", "右侧车头点击未进入驾驶室")
+        await _escape()
+        await _drag_train(profile, profile.car_rect(1).get_center(), Vector2.RIGHT * profile.size.x * 0.5)
+        _check(profile.focused == -1 and is_equal_approx(profile.scroll, profile.max_scroll()), "向右拖动误选或越界")
         var offset: float = profile.scroll
         await _click_train(profile, profile.car_rect(1).get_center())
         _check(profile.focused == 1 and main.page == "car" and rect.encloses(profile.car_rect(1)), "点击工坊未正确聚焦")
@@ -407,8 +517,8 @@ func _train_checks(main, saves: TestSave) -> void:
         _check(main.page == "car" and profile.focused == 1 and main.side_scroll.scroll_vertical == previous_scroll, "仓库关闭丢失工坊焦点或滚动位置")
         await _click_train(profile, Vector2(6, 6))
         _check(profile.focused == -1 and profile.last_car == 1 and is_equal_approx(profile.scroll, offset), "全景丢失车厢或拖动位置")
-        await _drag_train(profile, profile.car_rect(0).get_center(), Vector2.RIGHT * profile.size.x * 0.5)
-        _check(profile.focused == -1 and is_zero_approx(profile.scroll), "向右拖动越界")
+        await _drag_train(profile, profile.car_rect(0).get_center(), Vector2.LEFT * profile.size.x * 0.5)
+        _check(profile.focused == -1 and is_zero_approx(profile.scroll), "向左拖动越界")
     window.size = original
     for frame in 4:
         await scene_tree.process_frame

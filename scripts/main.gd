@@ -1,6 +1,7 @@
 extends Control
 
 const Profile = preload("res://scripts/train_profile.gd")
+const RailMap = preload("res://scripts/rail_map.gd")
 const Panels = preload("res://scripts/train_panels.gd")
 var profile: Profile
 var guidance_label: Label
@@ -15,10 +16,14 @@ var back_button: Button
 var actions: HBoxContainer
 var debug_box: VBoxContainer
 var travel_container: VBoxContainer
-var event_container: VBoxContainer
+var rail_map: RailMap
+var destination := ""
+var route_quote: Dictionary = {}
+var moving := false
+var load_button: Button
 var party_box: VBoxContainer
 var quest_box: VBoxContainer
-var page := "route"
+var page := "train"
 var preview: Dictionary = {}
 var return_scroll := 0
 var return_focus := ""
@@ -49,7 +54,7 @@ func _build_ui() -> void:
 	resources_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	resources_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_add_button(top, "保存", _on_save)
-	_add_button(top, "读取", _on_load)
+	load_button = Panels.button(top, "读取", _on_load)
 	_add_button(top, "暂停", $Pause.open_pause)
 	var prompt := Panels.row(root)
 	Panels.label(prompt, "当前目标", 17, Panels.GOLD)
@@ -63,6 +68,12 @@ func _build_ui() -> void:
 	profile.name = "TrainProfile"
 	profile.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(profile)
+	rail_map = RailMap.new()
+	rail_map.name = "RailMap"
+	rail_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_child(rail_map)
+	rail_map.selected.connect(_select_stop)
+	rail_map.option_chosen.connect(_resolve_event)
 	profile.car_chosen.connect(_select_car)
 	profile.slot_chosen.connect(_select_slot)
 	profile.background_pressed.connect(_back)
@@ -112,26 +123,33 @@ func _refresh() -> void:
 		names[id] = App.data_registry.get_row("train_modules", id).display_name
 	for i in App.train_service.get_cars().size():
 		cars.append(App.train_service.get_car_summary(i))
-	profile.update_train(cars, names, pending)
-	if pending or (page == "car" and profile.focused < 0):
-		page = "route"
+	profile.update_train(cars, names, pending or moving)
+	if moving:
+		page = "moving"
+	elif pending or (page == "car" and profile.focused < 0):
+		page = "event" if pending else "train"
 		preview = {}
+		route_quote = {}
+	rail_map.visible = page in ["route", "event"]
+	profile.visible = not rail_map.visible
+	car_buttons.visible = profile.visible and not moving
+	load_button.disabled = moving
 	Panels.clear(car_buttons)
-	_add_button(car_buttons, "车头", _show_page.bind("cab"))
-	for i in cars.size():
+	for i in range(cars.size() - 1, -1, -1):
 		var car := Panels.button(car_buttons, "%d  %s" % [i + 1, cars[i].display_name], _select_car.bind(i))
 		car.toggle_mode = true
 		car.button_pressed = profile.last_car == i
 		car.tooltip_text = "%s  ·  车况 %d%%" % [_module_names(cars[i].installed_modules), roundi(cars[i].condition * 100)]
+	_add_button(car_buttons, "车头", _show_page.bind("cab"))
 	if profile.focused >= 0:
 		_add_button(car_buttons, "全景", _overview)
 	else:
 		Panels.label(car_buttons, "左右拖动查看", 14, Panels.MINT)
 	for child in car_buttons.get_children():
 		if child is Button:
-			child.disabled = pending
+			child.disabled = pending or moving
 	for button in navigation.get_children():
-		button.disabled = pending
+		button.disabled = pending or moving
 		button.set_pressed_no_signal(button.name == page)
 	_refresh_panel()
 
@@ -143,11 +161,18 @@ func _refresh_panel() -> void:
 	profile.queue_redraw()
 	Panels.clear(side)
 	Panels.clear(actions)
-	actions.visible = page != "route" or profile.focused >= 0
+	actions.visible = page not in ["train", "event", "moving"]
 	back_button = Panels.button(actions, "返回", _back)
 	back_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	back_button.text = "取消预览" if not preview.is_empty() else ("返回全景" if page == "car" else "返回")
 	match page:
+		"moving":
+			_heading(side, "列车行驶中")
+			_note(side, "开往" + App.data_registry.get_row("maps", destination).display_name)
+		"route":
+			_show_map()
+		"event":
+			_show_event()
 		"car":
 			if preview.is_empty():
 				_show_car()
@@ -175,9 +200,8 @@ func _refresh_panel() -> void:
 			debug_box = side
 			_refresh_debug()
 		_:
-			_heading(side, "铁路图  /  行程")
+			_heading(side, "停靠  /  列车整备")
 			travel_container = Panels.column(side)
-			event_container = Panels.column(side)
 			_refresh_travel()
 			if App.quest_service.next_step() in ["claim", "relay"]:
 				_add_button(side, "前往任务领奖", _show_page.bind("quests"))
@@ -186,7 +210,7 @@ func _refresh_panel() -> void:
 				_note(side, "点击亮着黄灯的工坊车厢，查看设备与解锁条件。")
 
 func _show_page(target: String) -> void:
-	if not App.game_state.pending_travel.is_empty():
+	if moving or not App.game_state.pending_travel.is_empty():
 		return
 	if page == "car" and target != "car":
 		car_scroll = side_scroll.scroll_vertical if preview.is_empty() else return_scroll
@@ -196,23 +220,29 @@ func _show_page(target: String) -> void:
 		elif current and current.get_parent() == side:
 			car_focus = current.name
 	preview = {}
+	route_quote = {}
 	page = target
 	side_scroll.scroll_vertical = 0
 	_refresh()
 
 func _overview() -> void:
 	profile.focus_car(-1)
-	_show_page("route")
+	_show_page("train")
 
 func _back() -> bool:
-	if not preview.is_empty():
+	if page in ["event", "moving"]:
+		return false
+	if not route_quote.is_empty():
+		_show_page("route")
+		rail_map.stops[destination].grab_focus()
+	elif not preview.is_empty():
 		preview = {}
 		_refresh_panel()
 		_restore_selection.call_deferred(return_focus, return_scroll)
 	elif page != "car" and profile.focused >= 0:
 		_show_page("car")
 		_restore_selection.call_deferred(car_focus, car_scroll)
-	elif page != "route":
+	elif page != "train":
 		_overview()
 	else:
 		return false
@@ -255,50 +285,119 @@ func _crew_link(role: String, position_name: String) -> void:
 			_add_button(side, "%s  ·  %s  /  %s" % [position_name, member.display_name, duty], _show_page.bind("party"))
 
 func _refresh_travel() -> void:
-	var current_id: String = App.travel_service.get_current_node_id()
-	var current_map: Dictionary = App.data_registry.get_row("maps", current_id)
-	var current_label := Label.new()
-	current_label.text = "当前位置  %s" % current_map.get("display_name", current_id)
-	travel_container.add_child(current_label)
-	var pending: Dictionary = App.game_state.get("pending_travel", {})
-	if not pending.is_empty():
-		var pending_label := Label.new()
-		pending_label.text = "处理中  %s → %s" % [App.data_registry.get_row("maps", pending.from_node).display_name, App.data_registry.get_row("maps", pending.to_node).display_name]
-		travel_container.add_child(pending_label)
-		_build_event_options()
-		return
-	var gate: Dictionary = App.quest_service.relay_status()
-	if current_id == "red_relay":
+	var current: String = App.travel_service.get_current_node_id()
+	if current == "red_relay":
 		_note(travel_container, "红沙中继站  /  DEMO 终点\n沙暴逼近信号塔。下一段旅途将需要通讯终端。", true)
 		return
-	var condition := "拆解台已安装" if gate.installed else "拆解台未安装"
+	if current == "old_yard":
+		_show_relay_gate(travel_container)
+	for route in App.travel_service.get_available_destinations():
+		_route_button(travel_container, route)
+	_add_exploration_entry(current)
+
+func _show_relay_gate(parent: Container) -> void:
+	var gate: Dictionary = App.quest_service.relay_status()
 	if not gate.unlocked:
-		_note(travel_container, "红沙中继站 · 锁定  /  " + condition)
-		if current_id == "ash_station":
-			_note(travel_container, "在旧货场领取奖励、安装拆解台后开放。")
-		if current_id == "old_yard":
-			if gate.ok:
-				_add_button(travel_container, "开放红沙中继站", _open_relay)
-			else:
-				_note(travel_container, gate.error, true)
+		if gate.ok:
+			_add_button(parent, "开放红沙中继站", _open_relay)
+		else:
+			_note(parent, gate.error, true)
+
+func _route_button(parent: Container, route: Dictionary) -> void:
+	var caption := "前往%s  ·  查看路线" % route.display_name
+	var button := Panels.button(parent, caption, _prepare_route.bind(route.destination_id))
+	button.disabled = not route.blocked_reason.is_empty()
+	if button.disabled:
+		_note(parent, route.blocked_reason, true)
+
+func _select_stop(id: String) -> void:
+	if page != "route":
+		return
+	destination = id
+	route_quote = {}
+	side_scroll.scroll_vertical = 0
+	_refresh_panel()
+
+func _show_map() -> void:
+	var current: String = App.travel_service.get_current_node_id()
+	if destination.is_empty():
+		var available: Array = App.travel_service.get_available_destinations()
+		destination = available[0].destination_id if not available.is_empty() else current
+		if current == "old_yard":
+			destination = "red_relay"
+	rail_map.show_map(destination, current, App.game_state.unlocked_nodes, App.data_registry.get_document("routes").routes)
+	back_button.text = "返回列车" if route_quote.is_empty() else "取消发车"
+	var stop: Dictionary = App.data_registry.get_row("maps", destination)
+	if destination == current:
+		_heading(side, stop.display_name + "  /  当前站")
+		_note(side, "列车已停靠。请选相邻站点，或返回列车整备。")
+		return
+	var route: Dictionary = App.travel_service.preview_route(destination) if route_quote.is_empty() else route_quote
+	_heading(side, ("线路  /  " if route_quote.is_empty() else "行车准备  /  ") + stop.display_name)
+	if destination == "old_yard":
+		_note(side, "搜刮点  ·  铁路图纸、机械零件与补给")
+	elif destination == "red_relay":
+		_note(side, "主线终点  ·  抵达后领取「红沙来讯」奖励")
+	if not route.ok:
+		if destination == "red_relay" and current == "old_yard":
+			_show_relay_gate(side)
+		elif destination == "red_relay":
+			_note(side, "请先抵达旧货场，寻图领奖并安装拆解台。", true)
+		else:
+			_note(side, route.error, true)
+		return
+	Panels.stat(side, "距离", "%.1f 公里" % route.distance_km)
+	Panels.stat(side, "路线风险", "%.0f%%" % (route.risk * 100))
+	Panels.stat(side, "本段燃料", "消耗 %d" % route.fuel_cost)
+	if route.can_afford_fuel:
+		Panels.stat(side, "剩余燃料", "%d → %d" % [route.current_fuel, route.current_fuel - route.fuel_cost])
+	if not route.event_id.is_empty():
+		_note(side, "必遇  ·  " + route.event_name, true)
 	else:
-		_note(travel_container, "红沙中继站 · 已开放  /  " + condition)
-		if not gate.installed:
-			_note(travel_container, "请重新安装拆解台后出发", true)
-	var destinations: Array[Dictionary] = App.travel_service.get_available_destinations()
-	for route in destinations:
-		var destination_button := Button.new()
-		var event_text := "，断轨事件" if not String(route.get("event_id", "")).is_empty() else ""
-		destination_button.text = "前往%s\n燃料 %d  风险 %.0f%%%s" % [route.get("display_name", ""), route.get("fuel_cost", 0), float(route.get("risk", 0)) * 100.0, event_text]
-		destination_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		destination_button.custom_minimum_size = Vector2(0, 58)
-		destination_button.add_theme_font_size_override("font_size", 16)
-		destination_button.disabled = not route.can_afford_fuel or not route.has_requirement
-		if not route.can_afford_fuel:
-			_note(travel_container, "燃料不足", true)
-		destination_button.pressed.connect(_start_travel.bind(route.get("destination_id", "")))
-		travel_container.add_child(destination_button)
-	_add_exploration_entry(current_id)
+		_note(side, "本段无铁路事件，确认后直接到站。")
+	if route_quote.is_empty():
+		_route_button(side, route)
+		return
+	var party: Array[String] = []
+	for id in route.party:
+		party.append(App.data_registry.get_row("companions", id).display_name)
+	_note(side, "同行  ·  " + "、".join(party))
+	for option in route.options:
+		var text := "%s  ·  %s" % [option.display_name, RailMap.impact(option)]
+		if not option.blocked_reason.is_empty():
+			text += "  /  " + option.blocked_reason
+		_note(side, text, not option.blocked_reason.is_empty())
+	if not route.blocked_reason.is_empty():
+		_note(side, route.blocked_reason, true)
+		return
+	var confirm := Panels.button(actions, "确认发车", _start_travel.bind(route_quote))
+	confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	confirm.add_theme_color_override("font_color", Panels.GOLD)
+
+func _prepare_route(id: String) -> void:
+	if page not in ["train", "route"] or not App.game_state.pending_travel.is_empty():
+		return
+	destination = id
+	var route: Dictionary = App.travel_service.preview_route(id)
+	if not route.ok:
+		status_label.text = route.error
+		return
+	page = "route"
+	route_quote = route
+	side_scroll.scroll_vertical = 0
+	_refresh()
+	back_button.grab_focus()
+
+func _show_event() -> void:
+	var travel: Dictionary = App.game_state.pending_travel
+	var event: Dictionary = App.travel_service.get_pending_event()
+	rail_map.show_event(travel, event.display_name, App.travel_service.get_event_options())
+	_heading(side, event.display_name)
+	_note(side, "%s → %s" % [App.data_registry.get_row("maps", travel.from_node).display_name, App.data_registry.get_row("maps", travel.to_node).display_name])
+	_note(side, event.description_text)
+	Panels.stat(side, "本段已扣燃料", str(travel.fuel_cost))
+	Panels.stat(side, "可用燃料", str(App.game_state.train.fuel_amount))
+	_note(side, "处理时间仅供参考。途中不能更换队员或改造列车。", true)
 
 func _add_exploration_entry(current_id: String) -> void:
 	if current_id != "old_yard" or not App.game_state.get("pending_travel", {}).is_empty() or App.exploration_service.is_active():
@@ -319,65 +418,50 @@ func _enter_exploration() -> void:
 	if not result.get("ok", false):
 		status_label.text = "进入失败  %s" % result.get("error", "未知错误")
 
-func _build_event_options() -> void:
-	var event: Dictionary = App.travel_service.get_pending_event()
-	if event.is_empty():
+func _start_travel(quote: Dictionary) -> void:
+	if page != "route" or route_quote.is_empty() or not is_same(quote, route_quote):
 		return
-	var title := Label.new()
-	title.text = "铁路事件  %s" % event.get("display_name", "断轨事件")
-	title.add_theme_font_size_override("font_size", 20)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	event_container.add_child(title)
-	var description := Label.new()
-	description.text = event.get("description_text", "请处理当前铁路故障。")
-	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	description.add_theme_font_size_override("font_size", 15)
-	event_container.add_child(description)
-	for option in event.get("options", []):
-		var costs: Array = option.get("costs", [])
-		var cost_text := _format_event_costs(costs)
-		var required := String(option.get("requires_companion_id", ""))
-		var companion_text := ""
-		if not required.is_empty():
-			companion_text = "，需要%s出战" % App.data_registry.get_row("companions", required).display_name
-		var option_button := Button.new()
-		var option_name: String = String(option.get("display_name", option.get("id", "")))
-		var option_description: String = String(option.get("description_text", ""))
-		option_button.text = "%s\n%s\n%s%s" % [option_name, option_description, cost_text, companion_text]
-		option_button.disabled = not required.is_empty() and not App.game_state.active_companions.has(required)
-		option_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		option_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		option_button.custom_minimum_size = Vector2(0, 86)
-		option_button.add_theme_font_size_override("font_size", 15)
-		option_button.pressed.connect(_resolve_event.bind(option.get("id", "")))
-		event_container.add_child(option_button)
-
-func _format_event_costs(costs: Array) -> String:
-	if costs.is_empty():
-		return "无需材料"
-	var parts: Array[String] = []
-	for cost in costs:
-		var resource_id := String(cost.get("resource_id", ""))
-		var resource: Dictionary = App.data_registry.get_row("resources", resource_id)
-		parts.append("%s %d" % [resource.get("display_name", resource_id), cost.get("amount", 0)])
-	return "消耗 " + " / ".join(parts)
-
-func _start_travel(destination_id: String) -> void:
-	var result: Dictionary = App.travel_service.start_travel(destination_id)
-	if result.get("ok", false):
-		status_label.text = "已出发，等待处理铁路事件" if result.get("status", "") == "event_pending" else "已抵达目的地"
+	route_quote = {}
+	var result: Dictionary = App.travel_service.start_travel(quote.destination_id, quote)
+	if result.ok:
+		# Save the committed trip first. Resuming never replays the departure tween.
+		status_label.text = "已发车，本段消耗 %d 燃料" % quote.fuel_cost
 		_checkpoint()
+		moving = true
+		profile.focus_car(-1)
+		profile.scroll = 0
+		_refresh()
+		station_label.text = "行驶中"
+		guidance_label.text = "前往" + quote.display_name
+		var motion := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_BOUND)
+		profile.set_departure_progress(0.0)
+		motion.tween_method(profile.set_departure_progress, 0.0, 1.0, 0.75).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		await motion.finished
+		moving = false
+		if not App.unsaved and not App.in_debug():
+			status_label.text = "前方断轨，请选择处理方式" if result.status == "event_pending" else "列车抵达" + quote.display_name
+		_arrive_or_stop()
 	else:
-		status_label.text = "出发失败  %s" % result.get("error", "未知错误")
-	_refresh()
+		status_label.text = result.error
+		_refresh()
 
-func _resolve_event(option_id: String) -> void:
-	var result: Dictionary = App.travel_service.resolve_pending_event(option_id)
-	if result.get("ok", false):
-		status_label.text = "铁路事件已处理，已抵达目的地"
+func _resolve_event(option_id: String, travel_id: String) -> void:
+	if page != "event":
+		return
+	var result: Dictionary = App.travel_service.resolve_pending_event(option_id, travel_id)
+	if result.ok:
+		status_label.text = "铁路已通，列车抵达" + App.data_registry.get_row("maps", App.game_state.current_node_id).display_name
 		_checkpoint()
+		_arrive_or_stop()
 	else:
-		status_label.text = "事件处理失败  %s" % result.get("error", "未知错误")
+		status_label.text = result.error
+		_refresh()
+
+func _arrive_or_stop() -> void:
+	destination = ""
+	page = "train"
+	profile.focus_car(-1)
+	side_scroll.scroll_vertical = 0
 	_refresh()
 
 func _module_names(module_ids: Array) -> String:
@@ -504,7 +588,9 @@ func _on_load() -> void:
 		profile.focus_car(-1)
 		profile.last_car = -1
 		profile.scroll = 0
-		page = "route"
+		page = "train"
+		destination = ""
+		route_quote = {}
 		preview = {}
 		status_label.text = "已读取存档" if result.notice.is_empty() else result.notice
 	else:
@@ -652,6 +738,7 @@ func _toggle_debug() -> void:
 		profile.last_car = -1
 		profile.scroll = 0
 		page = "debug"
+		destination = ""
 		status_label.text = ""
 		_refresh()
 

@@ -157,6 +157,8 @@ func valid_state(loaded: Dictionary) -> bool:
         return false
     var pending: Dictionary = loaded.pending_travel
     if not pending.is_empty():
+        if not pending.get("travel_id") is String or pending.travel_id.is_empty():
+            return false
         var route: Dictionary = registry.get_document("routes").routes.get(pending.get("route_id"), {})
         if route.is_empty() or pending.get("status") != "event_pending" or pending.get("from_node") != loaded.current_node_id:
             return false

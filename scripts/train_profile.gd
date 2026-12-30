@@ -29,6 +29,13 @@ var start := Vector2.ZERO
 var initial_scroll := 0.0
 var blocked := false
 var slot_names: Dictionary = {}
+var track_motion := 0.0
+var departure_progress := 1.0
+
+func set_departure_progress(progress: float) -> void:
+	departure_progress = progress
+	track_motion = size.x * 0.44 * progress
+	_layout()
 
 func _ready() -> void:
 	clip_contents = true
@@ -61,19 +68,27 @@ func _layout() -> void:
 		return
 	if focused >= 0:
 		zoom = minf(size.x / (CAR + 80), size.y / 440.0)
-		origin.x = size.x * 0.5 - (CAB + CAR * (focused + 0.5)) * zoom
+		origin.x = size.x * 0.5 + (CAB + CAR * (focused + 0.5)) * zoom
 	else:
+		# The origin is the right edge of the locomotive. The tail extends left.
+		var lead := size.x * 0.13 * (1.0 - departure_progress)
 		zoom = minf(size.x / 2290.0, size.y / 570.0)
 		scroll = clampf(scroll, 0.0, max_scroll())
-		origin.x = 28 - scroll
+		origin.x = size.x - 28 + scroll - lead
 	origin.y = (size.y - 400 * zoom) * 0.5 + 8
 	queue_redraw()
 
 func max_scroll() -> float:
 	return maxf(0.0, (CAB + CAR * cars.size() + 470) * zoom + 56 - size.x)
 
+func _car_origin(index: int) -> Vector2:
+	return origin - Vector2(CAB + CAR * (index + 1), 0) * zoom
+
+func cab_rect() -> Rect2:
+	return Rect2(origin + Vector2(-CAB, 42) * zoom, Vector2(CAB, 300) * zoom)
+
 func car_rect(index: int) -> Rect2:
-	return Rect2(origin + Vector2(CAB + CAR * index + 16, 36) * zoom, Vector2(CAR - 32, 308) * zoom)
+	return Rect2(_car_origin(index) + Vector2(16, 36) * zoom, Vector2(CAR - 32, 308) * zoom)
 
 func _slot_local(index: int) -> Rect2:
 	var width: float = 640.0 / cars[focused].install_slots
@@ -81,7 +96,7 @@ func _slot_local(index: int) -> Rect2:
 
 func slot_rect(index: int) -> Rect2:
 	var rect := _slot_local(index)
-	return Rect2(origin + (Vector2(CAB + CAR * focused, 0) + rect.position) * zoom, rect.size * zoom)
+	return Rect2(_car_origin(focused) + rect.position * zoom, rect.size * zoom)
 
 func _car_at(point: Vector2) -> int:
 	for index in cars.size():
@@ -108,7 +123,7 @@ func _gui_input(event: InputEvent) -> void:
 		if down and start.distance_to(event.position) > 7:
 			dragging = true
 		if dragging and focused < 0:
-			scroll = initial_scroll + start.x - event.position.x
+			scroll = initial_scroll + event.position.x - start.x
 			_layout()
 		hover = _car_at(event.position)
 		hot_slot = _slot_at(event.position)
@@ -140,7 +155,7 @@ func _pick(point: Vector2) -> void:
 		slot_chosen.emit(slot)
 	elif index >= 0 and index != focused:
 		car_chosen.emit(index)
-	elif focused < 0 and Rect2(origin + Vector2(0, 42) * zoom, Vector2(CAB, 300) * zoom).has_point(point):
+	elif focused < 0 and cab_rect().has_point(point):
 		cab_chosen.emit()
 	else:
 		background_pressed.emit()
@@ -150,13 +165,17 @@ func _draw() -> void:
 		return
 	var rail := origin.y + TRACK * zoom
 	_landscape(rail)
-	draw_set_transform(origin, 0, Vector2.ONE * zoom)
+	# Reflect only the locomotive body. Labels and interior slots stay upright.
+	draw_set_transform(origin, 0, Vector2(-zoom, zoom))
 	_engine()
+	draw_set_transform(origin - Vector2(CAB, 0) * zoom, 0, Vector2.ONE * zoom)
+	_caption("车头", CAB - 380, 246, 280, 39, PAPER)
 	for index in cars.size():
-		var offset := origin + Vector2(CAB + CAR * index, 0) * zoom
-		draw_set_transform(offset, 0, Vector2.ONE * zoom)
+		draw_set_transform(_car_origin(index), 0, Vector2.ONE * zoom)
 		_car(index, cars[index])
-	var empty := origin + Vector2(CAB + CAR * cars.size(), 0) * zoom
+	if blocked:
+		return
+	var empty := origin - Vector2(CAB + CAR * cars.size() + 470, 0) * zoom
 	draw_set_transform(empty, 0, Vector2.ONE * zoom)
 	for y in [84, 309]:
 		draw_dashed_line(Vector2(36, y), Vector2(426, y), PAPER, 4, 20)
@@ -169,26 +188,27 @@ func _draw() -> void:
 		var line := Vector2((size.x - width) * 0.5, size.y - 18)
 		draw_rect(Rect2(line, Vector2(width, 3)), Color("476069"))
 		var thumb := width * size.x / (size.x + max_scroll())
-		draw_rect(Rect2(line + Vector2((width - thumb) * scroll / max_scroll(), 0), Vector2(thumb, 3)), MINT)
+		draw_rect(Rect2(line + Vector2((width - thumb) * (1.0 - scroll / max_scroll()), 0), Vector2(thumb, 3)), MINT)
 
 func _landscape(rail: float) -> void:
 	for i in 80:
 		var color := Color("344a52").lerp(Color("dfa46b"), float(i) / 79)
 		draw_rect(Rect2(0, i * rail / 80, size.x, rail / 80 + 1), color)
-	var sun := Vector2(size.x * 0.77 - scroll * 0.08, rail * 0.32)
+	var offset := track_motion - scroll
+	var sun := Vector2(size.x * 0.77 - offset * 0.08, rail * 0.32)
 	draw_circle(sun, rail * 0.18, Color("ffbc6425"))
 	draw_circle(sun, rail * 0.126, Color("ffda91"))
 	for layer in 3:
 		var ridge := PackedVector2Array([Vector2(0, rail + 5)])
 		for i in 65:
 			var x := i * size.x / 64.0
-			var phase := x * 0.013 + layer * 2.3 + scroll * 0.002 * (layer + 1)
+			var phase := x * 0.013 + layer * 2.3 + offset * 0.002 * (layer + 1)
 			var y := rail * (0.53 + layer * 0.14 + sin(phase) * 0.08 + cos(phase * 2.7) * 0.036)
 			ridge.append(Vector2(x, y))
 		ridge.append(Vector2(size.x, rail + 5))
 		draw_colored_polygon(ridge, [Color("986658"), Color("684948"), Color("43383a")][layer])
 	for i in range(-1, 6):
-		var x := size.x * (0.13 + i * 0.41) - scroll * 0.4
+		var x := size.x * (0.13 + i * 0.41) - offset * 0.4
 		draw_rect(Rect2(x, rail * 0.29, 5, rail * 0.71), Color("322d30"))
 		draw_rect(Rect2(x - 15, rail * 0.32, 35, 4), Color("322d30"))
 		var wire := PackedVector2Array()
@@ -197,7 +217,7 @@ func _landscape(rail: float) -> void:
 		draw_polyline(wire, Color("322d30"), 1.6)
 	draw_rect(Rect2(0, rail, size.x, size.y - rail), Color("121e24"))
 	for i in range(-1, ceili(size.x / 26) + 1):
-		draw_rect(Rect2(i * 26 - fmod(scroll, 26), rail + 4, 15, 6), Color("665041"))
+		draw_rect(Rect2(i * 26 - fposmod(offset, 26), rail + 4, 15, 6), Color("665041"))
 	draw_rect(Rect2(0, rail, size.x, 4), Color("b39978"))
 
 func _caption(value: String, x: float, y: float, width: float, pixels: int, color: Color) -> void:
@@ -227,7 +247,6 @@ func _engine() -> void:
 		draw_rect(Rect2(420 + i * 20, 85, 9, 65), Color("3e5153"))
 	draw_circle(Vector2(48, 190), 32, Color("ffdc7e47"))
 	draw_circle(Vector2(48, 190), 15, GOLD)
-	_caption("车头", 100, 246, 280, 39, PAPER)
 
 func _car(index: int, car: Dictionary) -> void:
 	var inside := index == focused
