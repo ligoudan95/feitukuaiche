@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "spread": {"shotgun_basic":[0,4,-4,8,-8]},
+  "factions": {"crew":"friendly", "turret":"friendly", "enemy":"hostile"},
+  "protection_seconds": 0.45, "reduction_cap": 0.6, "difficulty": 1,
+  "effects": {"mark":"vulnerability", "cover":"reduction", "protection":"immune", "injury":"injury", "stun":"interrupt"}
+}

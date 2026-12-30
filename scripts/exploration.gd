@@ -1,6 +1,13 @@
 extends Node2D
 
-var player_position := Vector2.ZERO
+const View = preload("res://scripts/yard_view.gd")
+var view: View
+var battle
+var player_position := Vector2.ZERO:
+	set(value):
+		player_position = value
+		if battle != null and value != battle.lead.position:
+			battle.enter(value)
 var mouse_position := Vector2.ZERO
 var trigger_held := false
 var movement_keys := {"move_left": 0.0, "move_right": 0.0, "move_up": 0.0, "move_down": 0.0}
@@ -32,6 +39,9 @@ var under_attack := false
 
 func _ready() -> void:
 	var exploration: Dictionary = App.exploration_service.get_exploration_state()
+	battle = App.exploration_service.battle
+	view = View.new(self,battle,App.data_registry.get_document("presentation"))
+	view.install_layers(App.data_registry.get_document("explorations").vision)
 	settings = App.data_registry.get_document("explorations").settings
 	map_config = App.exploration_service.get_config(exploration.get("map_id", "old_yard"))
 	player_position = _vector_from_dict(map_config.get("spawn", {"x": 110, "y": 270}))
@@ -46,22 +56,30 @@ func _ready() -> void:
 	$Pause.battle_input = _battle_input
 	queue_redraw()
 
-func _process(delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if not App.exploration_service.is_active():
 		return
 	var keyboard := Vector2(movement_keys.move_right - movement_keys.move_left, movement_keys.move_down - movement_keys.move_up)
 	var stick := Vector2(stick_movement.move_right - stick_movement.move_left, stick_movement.move_down - stick_movement.move_up)
 	var movement := (keyboard + stick).limit_length()
-	var speed := _player_speed()
-	player_position += movement * speed * delta
-	player_position.x = clamp(player_position.x, 30.0, float(map_config.get("width", 960)) - 30.0)
-	player_position.y = clamp(player_position.y, 70.0, float(map_config.get("height", 540)) - 30.0)
+	var before := player_position
+	var result: Dictionary = App.exploration_service.step(movement * _player_speed() * delta,delta)
+	if result.get("status") == "failed":
+		_finish_run()
+		return
+	player_position = battle.lead.position
+	view.stride = player_position-before
+	if not view.stride.is_zero_approx():
+		view.walk_time += delta
 	if App.using_pad:
 		_aim_pad()
-	_update_shots(delta)
-	_update_enemy_pressure(delta)
-	if not App.exploration_service.is_active():
-		return
+	view.update_sight(delta,App.controls.values.reduce_flash)
+	_update_shots(delta,result.hits)
+	for sound in battle.sounds:
+		App.sounds.play(sound)
+	battle.sounds.clear()
+	under_attack = enemies.any(func(e): return (e.warning or e.mode == "pounce") and battle.sees(e.position))
+	_loot_feedback(result.interaction)
 	status_label.text = App.data_registry.label("vitals") % [App.exploration_service.get_exploration_state().player_health, App.inventory_service.get_amount("ammo")]
 	_update_interaction_hint()
 	queue_redraw()
@@ -71,6 +89,7 @@ func _release_trigger() -> void:
 
 func _reset_input() -> void:
 	_release_trigger()
+	App.exploration_service.cancel_unlock()
 	await_neutral.merge(held_axes)
 	held_axes.clear()
 	modifier = false
@@ -127,6 +146,10 @@ func _action(event: InputEvent) -> bool:
 			_aim_pad()
 		trigger_held = true
 		_try_fire()
+	elif event.is_action_released("interact"):
+		if not App.exploration_service.unlocking.is_empty():
+			result_label.text = "开锁中断"
+		App.exploration_service.cancel_unlock()
 	elif event.is_action_pressed("interact"):
 		_try_interact()
 	elif event.is_action_pressed("extract"):
@@ -190,9 +213,9 @@ func _layout_hud() -> void:
 	# Fit world coordinates between HUD bands without changing game distances.
 	var top := 68.0
 	var bottom := area.y - 74.0
-	var factor := minf(area.x / field.x, (bottom - top) / (field.y - 70.0))
+	var factor := minf(area.x / field.x, (bottom - top) / field.y)
 	scale = Vector2.ONE * factor
-	position = Vector2((area.x - field.x * factor) * 0.5, top - 70.0 * factor)
+	position = Vector2((area.x - field.x * factor) * 0.5, top + (bottom - top - field.y * factor) * 0.5)
 	hud_top.size = Vector2(area.x, top)
 	extraction_button.position = Vector2(area.x - 110, 14)
 	pause_button.position = Vector2(area.x - 210, 14)
@@ -202,6 +225,7 @@ func _layout_hud() -> void:
 		label.size = Vector2(area.x - 32, 29)
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	objective_label.size.x = area.x - 240
+	objective_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	if intel:
 		intel.size = Vector2(area.x - 530, 30)
 		intel.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -249,44 +273,14 @@ func _build_ui() -> void:
 	canvas.add_child(pause_button)
 
 func _draw() -> void:
-	var width := float(map_config.get("width", 960))
-	var height := float(map_config.get("height", 540))
-	draw_rect(Rect2(0, 0, width, height), Color(0.14, 0.16, 0.13))
-	draw_rect(Rect2(35, 90, width - 70, height - 125), Color(0.2, 0.19, 0.15), false, 4.0)
-	draw_rect(Rect2(150, 120, 220, 120), Color(0.23, 0.22, 0.18))
-	draw_rect(Rect2(420, 110, 190, 150), Color(0.18, 0.2, 0.18))
-	draw_rect(Rect2(650, 290, 180, 150), Color(0.24, 0.2, 0.16))
-	var extraction := _vector_from_dict(map_config.get("extraction", {"x": 110, "y": 270}))
-	draw_circle(extraction, float(map_config.get("extraction", {}).get("radius", 48)), Color(0.2, 0.65, 0.45, 0.35))
-	draw_arc(extraction, float(map_config.get("extraction", {}).get("radius", 48)), 0, TAU, 32, Color(0.35, 1.0, 0.65), 3.0)
-	draw_string(ThemeDB.fallback_font, extraction + Vector2(-25, 69), App.data_registry.label("exit"), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("8de8bd"))
-	if player_position.distance_to(extraction) > map_config.extraction.radius and App.exploration_service.get_exploration_state().get("objective_item_obtained", false):
-		draw_dashed_line(player_position, extraction, Color("88edc2"), 2, 9)
-	for container in containers:
-		var container_id: String = container.get("id", "")
-		if App.exploration_service.get_exploration_state().get("cleared_containers", []).has(container_id):
-			continue
-		var box_position := _vector_from_dict(container.get("position", {}))
-		var is_objective := container_id == String(map_config.get("objective_container_id", ""))
-		draw_string(ThemeDB.fallback_font, box_position + Vector2(-80, 45), container.display_name, HORIZONTAL_ALIGNMENT_CENTER, 160, 15, Color("ffdd95") if is_objective else Color("9ce5d8"))
-		if is_objective and not scout_hint.is_empty():
-			draw_arc(box_position, 29.0, 0, TAU, 32, Color("87e2ca"), 2.0)
-		draw_rect(Rect2(box_position - Vector2(18, 14), Vector2(36, 28)), Color(0.88, 0.65, 0.18) if is_objective else Color(0.2, 0.75, 0.8))
-	for enemy in enemies:
-		if enemy.get("defeated", false):
-			continue
-		var enemy_position := _vector_from_dict(enemy.get("position", {}))
-		if enemy.get("warning", false):
-			var row: Dictionary = App.data_registry.get_row("enemies", enemy.enemy_id)
-			var radius := float(row.attack_range_meters) * float(settings.pixels_per_meter)
-			draw_arc(enemy_position, radius, 0, TAU, 80, Color("ed654f"), 2)
-			draw_dashed_line(enemy_position, player_position, Color("ff8966"), 3, 7)
-			draw_string(ThemeDB.fallback_font, enemy_position + Vector2(-5, -37), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("ff9872"))
-		draw_circle(enemy_position, settings.enemy_radius_px, Color(0.82, 0.22, 0.18))
-		var health_ratio: float = float(enemy.get("health", 0)) / maxf(1.0, float(enemy.get("max_health", 1)))
-		draw_rect(Rect2(enemy_position + Vector2(-20, -30), Vector2(40 * health_ratio, 4)), Color(0.95, 0.85, 0.3))
-	draw_circle(player_position, 16.0, Color(0.95, 0.8, 0.3))
+	if view == null or not App.exploration_service.is_active():
+		return
+	view.boxes()
+	var aim := flash_direction if flash_time > 0 else player_position.direction_to(mouse_position)
+	view.actors(aim,App.exploration_service.progress,App.controls.values.reduce_flash)
 	_draw_shots()
+	view.warnings()
+	battle.presented()
 
 func _try_fire() -> void:
 	var result: Dictionary = App.exploration_service.fire(player_position, mouse_position)
@@ -299,17 +293,21 @@ func _try_fire() -> void:
 		result_label.text = result.error
 		_release_trigger()
 
-func _update_shots(delta: float) -> void:
+func _update_shots(delta: float, hits: Array) -> void:
 	flash_time = maxf(0.0, flash_time - delta)
 	for impact in impacts:
 		impact.life -= delta
 	while not impacts.is_empty() and impacts.front().life <= 0.0:
 		impacts.pop_front()
-	for hit in App.exploration_service.advance_projectiles(delta):
+	for hit in hits:
+		if not hit.enemy_type.is_empty() and not battle.sees(hit.position):
+			continue
 		hit.life = IMPACT_LIFETIME
 		impacts.append(hit)
 		App.sounds.play("hit")
-		if hit.defeated:
+		if hit.enemy_type.is_empty():
+			result_label.text = "受伤  −%d" % hit.damage
+		elif hit.defeated:
 			result_label.text = App.data_registry.label("kill") % App.data_registry.get_row("enemies", hit.enemy_type).display_name
 		else:
 			result_label.text = App.data_registry.label("hit") % hit.damage
@@ -325,29 +323,36 @@ func _draw_shots() -> void:
 	var weapon: Dictionary = App.exploration_service.current_weapon()
 	var reach := float(weapon.range_meters) * float(settings.pixels_per_meter)
 	var aimed_distance := player_position.distance_to(mouse_position)
-	var guide := player_position + direction * minf(reach, aimed_distance)
-	if aimed_distance > reach:
+	var guide := player_position + direction * minf(battle.sight_radius,minf(reach, aimed_distance))
+	var blocked: float = battle.space.obstruction(player_position,guide,settings.projectile_radius_px)
+	if blocked <= 1.0:
+		guide = player_position.lerp(guide,blocked)
+		draw_circle(guide,3,Color("ff8855"))
+	elif aimed_distance > reach and reach <= battle.sight_radius:
 		var edge := direction.orthogonal() * 6.0
 		draw_line(guide - edge, guide + edge, Color("ffb352"), 2.0)
 		if trigger_held:
 			draw_string(ThemeDB.fallback_font, player_position + Vector2(-75, -27), App.data_registry.label("out_of_range"), HORIZONTAL_ALIGNMENT_CENTER, 150, 14, Color("ffda91"))
 	if player_position.distance_to(guide) > 24.0:
 		draw_dashed_line(player_position + direction * 24.0, guide, Color("f5df9555"), 1.5, 6.0)
-	draw_line(player_position, player_position + direction * 23.0, Color("483b2a"), 7.0)
-	draw_line(player_position, player_position + direction * 23.0, Color("e8d3a8"), 3.0)
 	if flash_time > 0.0 and not App.controls.values.reduce_flash:
-		var muzzle := player_position + flash_direction * 25.0
+		var muzzle := view.muzzle
 		draw_circle(muzzle, 12.0, Color("ffa52788"))
 		draw_circle(muzzle, 6.0, Color("fff7c4"))
 	for bullet in run.projectiles:
+		if bullet.pounce or not battle.sees(bullet.position):
+			continue
 		var tip: Vector2 = bullet.position
 		var tail: Vector2 = tip - bullet.direction * 19.0
 		var radius := float(settings.projectile_radius_px)
-		draw_line(tail, tip, Color("ff8c24aa"), radius * 2.4, true)
+		var hostile: bool = battle.actors[bullet.source].kind == "enemy"
+		draw_line(tail, tip, Color("ff4837") if hostile else Color("ff8c24aa"), radius * 2.4, true)
 		draw_line(tail.lerp(tip, 0.4), tip, Color("ffed79"), radius, true)
 		draw_circle(tip, radius, Color.WHITE)
 	for impact in impacts:
 		var center: Vector2 = impact.position
+		if not battle.sees(center):
+			continue
 		var fade := float(impact.life) / IMPACT_LIFETIME
 		for i in 6:
 			var ray := Vector2.RIGHT.rotated(i * TAU / 6)
@@ -356,12 +361,14 @@ func _draw_shots() -> void:
 func _try_interact() -> void:
 	if not App.exploration_service.is_active():
 		return
-	var target: Dictionary = App.exploration_service.nearby_container(player_position)
-	if target.is_empty():
-		result_label.text = "附近没有可搜刮容器"
+	_loot_feedback(App.exploration_service.interact(player_position))
+
+func _loot_feedback(result: Dictionary) -> void:
+	if result.is_empty():
 		return
-	var result: Dictionary = App.exploration_service.search_container(target.id)
-	if result.ok:
+	if result.get("pending",false):
+		result_label.text = "开锁中，持续按住互动键"
+	elif result.ok:
 		App.sounds.play("loot")
 		result_label.text = App.data_registry.label("found") % App.data_registry.describe_resources(result.rewards)
 	else:
@@ -370,10 +377,6 @@ func _try_interact() -> void:
 func _try_extract() -> void:
 	if not App.exploration_service.is_active():
 		_retry_return()
-		return
-	var extraction := _vector_from_dict(map_config.get("extraction", {}))
-	if player_position.distance_to(extraction) > float(map_config.get("extraction", {}).get("radius", 48)):
-		result_label.text = "请返回入口撤离"
 		return
 	var result: Dictionary = App.exploration_service.extract()
 	if result.get("ok", false):
@@ -405,20 +408,6 @@ func _retry_return() -> void:
 	if not result.ok:
 		_return_error(result.error, result.get("retry_save", false))
 
-func _update_enemy_pressure(delta: float) -> void:
-	under_attack = false
-	for enemy in enemies:
-		if enemy.defeated:
-			continue
-		var distance := player_position.distance_to(_vector_from_dict(enemy.position))
-		var result: Dictionary = App.exploration_service.tick_attack(enemy, distance, delta)
-		if result.get("alert", false):
-			App.sounds.play("warning")
-		under_attack = under_attack or enemy.get("warning", false)
-		if result.get("status") == "failed":
-			_finish_run()
-			return
-
 func _update_interaction_hint() -> void:
 	var run: Dictionary = App.exploration_service.get_exploration_state()
 	var distance := player_position.distance_to(_vector_from_dict(map_config.extraction))
@@ -432,14 +421,28 @@ func _update_interaction_hint() -> void:
 		elif gap > 0:
 			var source: String = App.exploration_service.parts_source()
 			next = text.label("no_parts_here") if source.is_empty() else text.label("missing_parts").format({"count": gap, "box": source})
-	objective_label.text = next
+	var risk: String = ["过渡区","低风险","中风险","高风险"][battle.risk()]
+	if battle.space.safe(player_position):
+		risk = "车门保护区 · 禁射"
+	elif battle.last_group != "":
+		risk = battle.last_group + "  " + risk
+	objective_label.text = risk + "    /    " + next
 	interaction_label.text = App.hint("controls")
 	var box: Dictionary = App.exploration_service.nearby_container(player_position)
 	if not box.is_empty():
 		var rewards: Dictionary = box.rewards.duplicate()
 		if run.objective_item_obtained:
 			rewards.erase(map_config.objective_resource_id)
-		interaction_label.text = (App.hint("search") % box.display_name) + "    " + text.describe_resources(rewards)
+		var weight := 0.0
+		var full := false
+		for id in rewards:
+			weight += float(text.get_row("resources",id).unit_weight)*rewards[id]
+			full = full or not App.inventory_service.can_change(id,int(rewards[id]+run.temporary_inventory.get(id,0)))
+		var action: String = App.hint("search") % box.display_name
+		if box.requires_companion_id != "":
+			action = "按住 " + action + "  %.1f 秒" % settings.unlock_seconds
+		interaction_label.text = action + "    " + text.describe_resources(rewards) + "  %.2f kg" % weight + ("  仓库不足" if full else "")
+
 	if under_attack:
 		interaction_label.text = text.label("danger") + "    /    " + interaction_label.text
 

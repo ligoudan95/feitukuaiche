@@ -4,7 +4,7 @@ signal triggered(id: String)
 
 # Short, non-musical mechanical effects. Generate the mono buffers once at startup.
 const RATE := 22050
-const DURATIONS := {"shot": 0.19, "hit": 0.09, "warning": 0.33, "loot": 0.18, "install": 0.42, "claim": 0.52}
+const DURATIONS := {"growl": 0.47, "step": 0.09, "lock": 0.13, "rush": 0.22, "shot": 0.19, "hit": 0.09, "warning": 0.33, "loot": 0.18, "install": 0.42, "claim": 0.52}
 var players := {}
 
 func _ready() -> void:
@@ -12,15 +12,15 @@ func _ready() -> void:
         var player := AudioStreamPlayer.new()
         player.stream = _effect(id, DURATIONS[id])
         player.max_polyphony = 2
-        player.volume_db = -7.0 if id == "warning" else -10.0
+        player.volume_db = -7.0 if id in ["warning","lock","growl","rush"] else -10.0
         add_child(player)
         players[id] = player
 
 func apply_volume(settings: Dictionary) -> void:
     for id in players:
-        var channel: float = settings.warning if id == "warning" else settings.interaction
+        var channel: float = settings.warning if id in ["warning","lock","growl","rush"] else settings.interaction
         var gain: float = settings.master * channel / 10000.0
-        players[id].volume_db = (-7.0 if id == "warning" else -10.0) + linear_to_db(maxf(0.00001, gain))
+        players[id].volume_db = (-7.0 if id in ["warning","lock","growl","rush"] else -10.0) + linear_to_db(maxf(0.00001, gain))
 
 func play(id: String) -> void:
     players[id].play()
@@ -39,6 +39,14 @@ func _effect(id: String, duration: float) -> AudioStreamWAV:
         low = lerpf(low, noise, 0.22)
         var v := 0.0
         match id:
+            "lock":
+                v = (noise*0.27 + sin(TAU*t*2110) + 0.4*sin(TAU*t*3013))*exp(-38*t)
+            "growl":
+                v = (low*1.5 + 0.44*sin(TAU*t*(108-56*t)))*(0.65+0.25*sin(141*t))*sin(PI*t/duration)
+            "rush":
+                v = (low*2+noise*0.16)*sin(PI*t/duration)
+            "step":
+                v = low*0.65*exp(-35*t)
             "shot":
                 v = (noise * exp(-90 * t) + low * 1.6 + sin(TAU * t * (148 - 290 * t)) * 0.55) * exp(-21 * t)
             "hit":

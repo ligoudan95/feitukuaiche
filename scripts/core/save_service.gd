@@ -158,6 +158,8 @@ func valid_state(loaded: Dictionary) -> bool:
             return false
     if not loaded.get("pending_travel") is Dictionary or not loaded.get("travel_history") is Array or not _whole(loaded.get("travel_counter")):
         return false
+    if loaded.has("yard_corpses") and not _valid_corpses(loaded.yard_corpses,loaded.travel_counter):
+        return false
     var pending: Dictionary = loaded.pending_travel
     if not pending.is_empty():
         if not pending.get("travel_id") is String or pending.travel_id.is_empty():
@@ -201,6 +203,29 @@ func valid_state(loaded: Dictionary) -> bool:
         for key in ["before", "after", "healed"]:
             if not _whole(heal.get(key)):
                 return false
+    return true
+
+func _valid_corpses(record: Variant, travel: int) -> bool:
+    if not record is Dictionary or record.get("version") != 1 or not record.get("bodies") is Dictionary:
+        return false
+    if not _whole(record.get("travel")) or record.travel > travel:
+        return false
+    var doc: Dictionary = registry.get_document("explorations")
+    var level: Dictionary = doc.maps.get(record.get("map_id"),{})
+    if level.is_empty():
+        return false
+    var space = preload("res://scripts/core/yard_space.gd").new(level,doc.settings)
+    for id in record.bodies:
+        var body = record.bodies[id]
+        if not level.enemies.any(func(e): return e.id == id) or not body is Dictionary:
+            return false
+        if not body.get("searched") is bool or not body.get("source") is String or not body.get("owner") is String:
+            return false
+        if not _number(body.get("x")) or not _number(body.get("y")) or not _number(body.get("angle")):
+            return false
+        var point := Vector2(body.x,body.y)
+        if not space.legal(point,0) or space.safe(point):
+            return false
     return true
 
 func _number(value: Variant) -> bool:

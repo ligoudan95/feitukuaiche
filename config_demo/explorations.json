@@ -1,6 +1,9 @@
 {
-  "version": 4,
+  "version": 6,
+  "vision": {"fade_out_seconds":0.45, "fade_in_seconds":0.12, "blur_lod":3.0, "memory_brightness":0.53, "unknown_brightness":0.24},
   "settings": {"pixels_per_meter": 24, "interaction_radius": 64, "movement_scale": 2,
+               "vision_m": 14,
+               "crew_radius_px": 12, "grid_px": 12, "unlock_seconds": 1,
                "projectile_speed_mps": 36, "enemy_radius_px": 18, "projectile_radius_px": 3},
   "maps": {
     "old_yard": {
@@ -42,10 +45,28 @@
           "rewards": {"electronic_part": 2, "ammo": 18}
         }
       ],
+      "bounds": [30,70,930,510],
+      "spawn_slots": [{"id":"lead","x":110,"y":270}, {"id":"left","x":86,"y":248}, {"id":"right","x":86,"y":292}],
+      "solids": [
+        {"id":"wreck", "rect":[300,222,342,310]},
+        {"id":"shelves", "rect":[460,240,556,288]},
+        {"id":"partition", "rect":[640,232,900,256]},
+        {"id":"pillar", "rect":[792,300,824,328]}
+      ],
+      "encounter_groups": [
+        {"id":"A", "rect":[180,70,420,511], "label":"入口"},
+        {"id":"B", "rect":[420,70,640,511], "label":"货架"},
+        {"id":"C", "rect":[640,245,931,511], "label":"维修棚"},
+        {"id":"D", "rect":[640,70,931,245], "label":"侧门"}
+      ],
+      "risk_zones": {"A":1,"B":2,"C":2,"D":3},
+      "claw_mark": {"x":606,"y":156,"radius":52},
       "enemies": [
-        {"id": "raider_entrance", "enemy_id": "raider", "position": {"x": 410, "y": 270}},
-        {"id": "raider_shelf", "enemy_id": "raider", "position": {"x": 620, "y": 220}},
-        {"id": "hound_side", "enemy_id": "hound", "position": {"x": 700, "y": 150}}
+        {"id":"raider_entrance", "group":"A", "enemy_id":"raider", "position":{"x":378,"y":270}},
+        {"id":"raider_shelf", "group":"B", "enemy_id":"raider", "position":{"x":595,"y":218}},
+        {"id":"hound_shelf", "group":"B", "enemy_id":"hound", "position":{"x":540,"y":345}},
+        {"id":"raider_repair", "group":"C", "enemy_id":"raider", "position":{"x":845,"y":380}},
+        {"id":"hound_side", "group":"D", "enemy_id":"hound", "position":{"x":700,"y":150}}
       ]
     }
   }

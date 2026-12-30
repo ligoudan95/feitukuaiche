@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "step_m": 4, "step_stride_m": 2.5, "search_noise_m": 5,
+  "sense_seconds": 0.2, "near_m": 2, "noise_m": 10, "occluded_noise": 0.5,
+  "hold_seconds": 1, "revenge_seconds": 2, "search_seconds": 3, "stuck_seconds": 1,
+  "types": {
+    "raider": {"attack":"shot", "angle":120, "sight_m":14, "lock":0.5, "speed_mps":16,
+               "min_m":6, "max_m":10, "retreat_hp":0.25, "retreat_px":36, "retreat_seconds":1.5},
+    "hound": {"attack":"pounce", "angle":360, "sight_m":9, "lock":0.5, "speed_mps":9, "miss_seconds":0.6},
+    "rail_gunner": {"attack":"reserved", "angle":140, "sight_m":20, "lock":0.5, "blast_m":2.5}
+  }
+}

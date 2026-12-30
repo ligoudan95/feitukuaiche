@@ -3,6 +3,11 @@ extends RefCounted
 const REPORT_VERSION := 1
 
 var party = preload("res://scripts/core/companion_service.gd").new()
+const Combat = preload("res://scripts/core/yard_combat.gd")
+var battle: Combat
+var sequence := 0
+var unlocking := ""
+var progress := 0.0
 var registry
 var inventory
 var state: Dictionary
@@ -64,6 +69,13 @@ func start_exploration(map_id: String) -> Dictionary:
         "fire_cooldown": 0.0,
         "started_at_node": map_id
     }
+    sequence += 1
+    battle = Combat.new(registry, state.exploration, sequence)
+    var record: Dictionary = state.get("yard_corpses",{})
+    if record.get("map_id") == map_id and record.get("travel") == state.travel_counter:
+        battle.restore_bodies(record.bodies)
+    battle.enter(battle.lead.position)
+    cancel_unlock()
     return {"ok": true, "map_id": map_id}
 
 func get_exploration_state() -> Dictionary:
@@ -87,7 +99,10 @@ func nearby_container(position: Vector2) -> Dictionary:
     for box in config.containers:
         if box.id in state.exploration.cleared_containers:
             continue
-        var distance := position.distance_to(Vector2(box.position.x, box.position.y))
+        var center := Vector2(box.position.x,box.position.y)
+        if battle.space.group(position) != battle.space.group(center) or battle.space.obstruction(position,center) < INF:
+            continue
+        var distance := position.distance_to(center)
         var objective: bool = not state.exploration.objective_item_obtained and box.id == config.objective_container_id
         if distance > limit or (priority and not objective):
             continue
@@ -96,16 +111,66 @@ func nearby_container(position: Vector2) -> Dictionary:
         priority = objective
         best = distance
         selected = box
+    if priority:
+        return selected
+    for body in state.exploration.drops.values():
+        if body.searched or battle.space.obstruction(position,body.position) < INF:
+            continue
+        var distance := position.distance_to(body.position)
+        if distance <= limit and distance < best:
+            selected = body
+            best = distance
     return selected
 
-func search_container(container_id: String) -> Dictionary:
+func cancel_unlock() -> void:
+    unlocking = ""
+    progress = 0.0
+
+func interact(pos: Vector2) -> Dictionary:
+    cancel_unlock()
+    if not is_active() or pos != battle.lead.position or battle.lead.defeated:
+        return {"ok":false,"error":"当前无法搜刮"}
+    var box := nearby_container(pos)
+    if box.is_empty():
+        return {"ok":false,"error":"附近没有可搜刮的物资"}
+    var corpse: bool = box.get("corpse",false)
+    if not corpse and battle.space.group(pos) not in battle.run.groups:
+        return {"ok":false,"error":"请先进入交战区"}
+    for id in box.rewards:
+        if id == battle.level.objective_resource_id and battle.run.objective_item_obtained:
+            continue
+        if not inventory.can_change(id,int(box.rewards[id]+battle.run.temporary_inventory.get(id,0))):
+            return {"ok":false,"error":"%s 已达仓库上限，物资留在原处" % registry.get_row("resources",id).display_name}
+    if box.requires_companion_id != "":
+        if box.requires_companion_id not in state.active_companions:
+            return {"ok":false,"error":"维修棚上锁，需要麦同行"}
+        battle.noise(pos,battle.ai.search_noise_m)
+        unlocking = box.id
+        return {"ok":true,"pending":true}
+    battle.noise(pos,battle.ai.search_noise_m)
+    return _commit_container(box.id,corpse)
+
+func advance_unlock(dt: float) -> Dictionary:
+    if unlocking.is_empty():
+        return {}
+    if not is_active() or battle.fallen or battle.lead.hurt == battle.clock or nearby_container(battle.lead.position).get("id") != unlocking:
+        cancel_unlock()
+        return {"ok":false,"error":"开锁中断"}
+    progress += dt / battle.settings.unlock_seconds
+    if progress < 0.999999:
+        return {}
+    var id := unlocking
+    cancel_unlock()
+    return _commit_container(id)
+
+func _commit_container(container_id: String, corpse := false) -> Dictionary:
     if not is_active():
         return {"ok": false, "error": "当前没有进行中的探索"}
     var exploration: Dictionary = state["exploration"]
-    var container: Dictionary = get_container(container_id)
+    var container: Dictionary = exploration.drops.get(container_id,{}) if corpse else get_container(container_id)
     if container.is_empty():
         return {"ok": false, "error": "搜刮点不存在"}
-    if exploration.get("cleared_containers", []).has(container_id):
+    if container.get("searched",false) or exploration.get("cleared_containers", []).has(container_id):
         return {"ok": false, "error": "搜刮点已经搜空"}
     var required_companion := String(container.get("requires_companion_id", ""))
     if not required_companion.is_empty() and not state.get("active_companions", []).has(required_companion):
@@ -118,8 +183,12 @@ func search_container(container_id: String) -> Dictionary:
     for resource_id in rewards:
         temporary[resource_id] = int(temporary.get(resource_id, 0)) + int(rewards[resource_id])
     exploration["temporary_inventory"] = temporary
-    exploration["cleared_containers"].append(container_id)
-    if container_id == String(get_config(exploration.get("map_id", "")).get("objective_container_id", "")):
+    if corpse:
+        container.searched = true
+        container.rewards.clear()
+    else:
+        exploration["cleared_containers"].append(container_id)
+    if not corpse and container_id == get_config(exploration.map_id).objective_container_id:
         exploration["objective_item_obtained"] = true
     return {"ok": true, "container_id": container_id, "rewards": rewards}
 
@@ -131,7 +200,13 @@ func fire(origin: Vector2, aim: Vector2) -> Dictionary:
     if not is_active() or not origin.is_finite() or not aim.is_finite() or origin.is_equal_approx(aim):
         return {"ok": false}
     var run: Dictionary = state.exploration
-    if run.fire_cooldown > 0.0:
+    if battle.space.safe(origin):
+        return {"ok":false,"error":"车门保护区内不能开火"}
+    if not battle.space.legal(origin,battle.lead.radius) or not unlocking.is_empty():
+        return {"ok":false}
+    if origin != battle.lead.position:
+        return {"ok":false}
+    if not battle.can_attack(battle.lead) or run.fire_cooldown > 0.000001:
         return {"ok": false}
     var weapon := current_weapon()
     var settings: Dictionary = registry.get_document("explorations").settings
@@ -140,83 +215,33 @@ func fire(origin: Vector2, aim: Vector2) -> Dictionary:
         return {"ok": false, "error": registry.label("no_ammo")}
     run.ammo_spent += int(weapon.ammo_cost_per_shot)
     run.fire_cooldown = float(weapon.fire_interval_seconds)
-    run.projectiles.append({
-        "position": origin, "direction": origin.direction_to(aim),
-        "remaining": float(weapon.range_meters) * settings.pixels_per_meter,
-        "damage": int(weapon.damage)
-    })
-    return {"ok": true}
+    var angles: Array = battle.rules.spread.get(weapon.id,[0])
+    battle.launch(battle.lead,origin.direction_to(aim),float(weapon.range_meters)*settings.pixels_per_meter,
+        int(weapon.damage),settings.projectile_speed_mps*settings.pixels_per_meter,false,angles)
+    return {"ok":true}
 
 func advance_projectiles(delta: float) -> Array[Dictionary]:
-    var impacts: Array[Dictionary] = []
-    if not is_active() or delta <= 0.0:
-        return impacts
-    var run: Dictionary = state.exploration
-    run.fire_cooldown = maxf(0.0, run.fire_cooldown - delta)
-    if run.projectiles.is_empty():
-        return impacts
-    var settings: Dictionary = registry.get_document("explorations").settings
-    var travel: float = settings.projectile_speed_mps * settings.pixels_per_meter * delta
-    var radius: float = settings.enemy_radius_px + settings.projectile_radius_px
-    var airborne: Array[Dictionary] = []
-    for bullet in run.projectiles:
-        var start: Vector2 = bullet.position
-        var step := minf(travel, bullet.remaining)
-        var end: Vector2 = start + bullet.direction * step
-        var first := INF
-        var target: Dictionary = {}
-        # Sweep the entire step so a long frame cannot skip a close target.
-        for enemy in run.enemies:
-            if enemy.defeated:
-                continue
-            var center := Vector2(enemy.position.x, enemy.position.y)
-            var t := 0.0
-            if start.distance_squared_to(center) > radius * radius:
-                t = Geometry2D.segment_intersects_circle(start, end, center, radius)
-            if t >= 0.0 and t <= 1.0 and t < first:
-                first = t
-                target = enemy
-        if not target.is_empty():
-            var hit := damage_enemy(target.id, bullet.damage)
-            hit.position = start.lerp(end, first)
-            hit.damage = bullet.damage
-            hit.enemy_type = target.enemy_id
-            impacts.append(hit)
-        elif bullet.remaining > step:
-            bullet.position = end
-            bullet.remaining -= step
-            airborne.append(bullet)
-    run.projectiles = airborne
-    return impacts
+    if not is_active() or delta <= 0:
+        return []
+    return battle.advance(delta)
 
-func damage_enemy(enemy_instance_id: String, damage: int) -> Dictionary:
-    if not is_active() or damage <= 0:
-        return {"ok": false, "error": "当前无法攻击"}
-    var enemies: Array = state["exploration"].get("enemies", [])
-    for enemy in enemies:
-        if enemy.get("id", "") != enemy_instance_id or enemy.get("defeated", false):
-            continue
-        enemy["health"] = max(0, int(enemy.get("health", 0)) - damage)
-        if enemy["health"] <= 0:
-            enemy["defeated"] = true
-            state["exploration"]["defeated_enemies"].append(enemy_instance_id)
-        return {"ok": true, "enemy_id": enemy_instance_id, "health": enemy["health"], "defeated": enemy["defeated"]}
-    return {"ok": false, "error": "敌人不存在或已经被击败"}
-
-func apply_player_damage(amount: int) -> Dictionary:
-    if not is_active():
-        return {"ok": false, "error": "当前没有进行中的探索"}
-    state["exploration"]["player_health"] = max(0, int(state.exploration.player_health) - max(0, amount))
-    if state["exploration"]["player_health"] <= 0:
+func step(motion: Vector2, dt: float) -> Dictionary:
+    if not is_active() or dt <= 0:
+        return {"hits":[],"interaction":{}}
+    battle.move_lead(motion)
+    var hits := advance_projectiles(dt)
+    if battle.fallen:
+        cancel_unlock()
         return fail_exploration()
-    return {"ok": true, "health": state["exploration"]["player_health"]}
+    battle.update_ai(dt)
+    return {"hits":hits, "interaction":advance_unlock(dt)}
 
 func extract() -> Dictionary:
     if not is_active():
         return {"ok": false, "error": "当前没有进行中的探索"}
     var exploration: Dictionary = state["exploration"]
-    if not exploration.get("objective_item_obtained", false):
-        return {"ok": false, "error": "还没有找到铁路图纸"}
+    if battle.fallen or not battle.space.safe(battle.lead.position):
+        return {"ok":false,"error":"请返回入口撤离"}
     var deposited: Dictionary = exploration.temporary_inventory
     var result: Dictionary = inventory.deposit(deposited)
     if not result.ok:
@@ -224,7 +249,7 @@ func extract() -> Dictionary:
     var recovery: Dictionary = party.recover(int(exploration.player_health))
     _finish("extracted", deposited, recovery)
     state.cleared_exploration_maps = state.get("cleared_exploration_maps", [])
-    if not state.cleared_exploration_maps.has(exploration.map_id):
+    if exploration.objective_item_obtained and not state.cleared_exploration_maps.has(exploration.map_id):
         state.cleared_exploration_maps.append(exploration.map_id)
     return {"ok": true, "resources": deposited, "recovery": recovery}
 
@@ -245,6 +270,8 @@ func fail_exploration() -> Dictionary:
 
 func _finish(status: String, kept: Dictionary, recovery := {}) -> void:
     var run: Dictionary = state.exploration
+    if not run.drops.is_empty():
+        state.yard_corpses = {"version":1,"map_id":run.map_id,"travel":state.travel_counter,"bodies":battle.body_record()}
     var lost: Dictionary = run.temporary_inventory.duplicate()
     for id in kept:
         lost.erase(id)
@@ -275,27 +302,6 @@ func preparation(map_id: String) -> Dictionary:
         "ammo": ammo, "can_fire": ammo >= int(weapon.ammo_cost_per_shot),
         "health": state.player_health, "max_health": party.rules.max_health,
         "scout_hint": party.scout_hint(map_id), "has_objective": entry.get("has_objective", false)}
-
-# The HUD and damage use the same attack timer. Leaving range cancels the wind-up.
-func tick_attack(enemy: Dictionary, distance: float, delta: float) -> Dictionary:
-    if not is_active() or enemy.defeated:
-        return {}
-    var row: Dictionary = registry.get_row("enemies", enemy.enemy_id)
-    var interval := float(row.attack_interval_seconds)
-    var warning := float(row.warning_seconds)
-    var radius := float(row.attack_range_meters) * float(registry.get_document("explorations").settings.pixels_per_meter)
-    if distance >= radius:
-        enemy.attack_timer = 0.0
-        enemy.warning = false
-        return {}
-    var elapsed := float(enemy.get("attack_timer", 0.0)) + delta
-    var was_warning: bool = enemy.get("warning", false)
-    enemy.warning = elapsed >= interval - warning and elapsed < interval
-    enemy.attack_timer = elapsed
-    if elapsed >= interval:
-        enemy.attack_timer = 0.0
-        return apply_player_damage(int(row.damage))
-    return {"alert": enemy.warning and not was_warning}
 
 func missing_parts() -> int:
     if not is_active() or state.quests.quest_departure.status == "claimed":

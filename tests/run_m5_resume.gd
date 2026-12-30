@@ -22,7 +22,13 @@ func _init() -> void:
             ok = c.travel.start_travel("old_yard").ok and c.state.train.fuel_amount == 25
         "extraction":
             ok = c.state.train.fuel_amount == 25 and c.travel.resolve_pending_event("engineer_repair").ok
-            ok = ok and c.exploration.start_exploration("old_yard").ok and c.exploration.search_container("repair_locked").ok
+            ok = ok and c.exploration.start_exploration("old_yard").ok
+            var battle = c.exploration.battle
+            var box: Dictionary = c.exploration.get_container("repair_locked")
+            battle.enter(Vector2(box.position.x,box.position.y))
+            ok = ok and c.exploration.interact(battle.lead.position).get("pending",false)
+            ok = ok and c.exploration.advance_unlock(battle.settings.unlock_seconds).ok
+            battle.enter(battle.space.door)
             ok = ok and c.exploration.extract().ok and c.exploration.report_pending()
         "yard":
             ok = c.exploration.report_pending() and c.state.inventory.credit == 300 and c.state.inventory.mechanical_part == 8

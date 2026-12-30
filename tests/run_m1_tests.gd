@@ -190,10 +190,10 @@ func _test_guidance() -> Dictionary:
     objective.position = shelf.position.duplicate()
     if e.nearby_container(point).id != objective.id:
         return {"ok": false, "error": "交互未优先图纸"}
-    e.search_container(objective.id)
+    _open_box(e,objective.id)
     if e.missing_parts() != 2 or e.parts_source() != shelf.display_name or e.nearby_container(point).id != shelf.id:
         return {"ok": false, "error": "缺件提示未更新"}
-    e.search_container(shelf.id)
+    _open_box(e,shelf.id)
     if not e.nearby_container(point).is_empty() or not e.parts_source().is_empty() or e.missing_parts() != 0:
         return {"ok": false, "error": "已空箱仍被提示"}
     e.fail_exploration()
@@ -602,6 +602,17 @@ func _test_pending_travel_save_restore() -> Dictionary:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
     return {"ok": true}
 
+# Settlement fixtures can bypass movement, but still exercise pickup, lock and exit rules.
+func _open_box(service, id: String) -> Dictionary:
+    var box: Dictionary = service.get_container(id)
+    var pos := Vector2(box.position.x,box.position.y)
+    service.battle.enter(pos)
+    var result: Dictionary = service.interact(pos)
+    if result.get("pending",false):
+        result = service.advance_unlock(service.battle.settings.unlock_seconds)
+    service.battle.enter(service.battle.space.door)
+    return result
+
 func _test_exploration_extract() -> Dictionary:
     var context: Dictionary = _new_context()
     if not context.get("ok", false):
@@ -611,9 +622,9 @@ func _test_exploration_extract() -> Dictionary:
     var exploration = context.get("exploration")
     if not exploration.start_exploration("old_yard").get("ok", false):
         return {"ok": false, "error": "无法进入旧货场"}
-    if not exploration.search_container("entrance_crate").get("ok", false):
+    if not _open_box(exploration,"entrance_crate").get("ok", false):
         return {"ok": false, "error": "入口箱搜刮失败"}
-    var locked: Dictionary = exploration.search_container("repair_locked")
+    var locked: Dictionary = _open_box(exploration,"repair_locked")
     if not locked.get("ok", false):
         return {"ok": false, "error": "工程师无法打开锁定容器"}
     var extracted: Dictionary = exploration.extract()
@@ -634,11 +645,14 @@ func _test_expedition_report() -> Dictionary:
     if not plan.ok or plan.has_objective or plan.scout_hint.is_empty() or before != c.state:
         return {"ok": false, "error": "整备预览改变状态或丢失提示"}
     var e = c.exploration
-    if not e.start_exploration("old_yard").ok or not e.fire(Vector2.ZERO, Vector2.RIGHT).ok:
+    if not e.start_exploration("old_yard").ok:
+        return {"ok":false}
+    e.battle.enter(Vector2(200,130))
+    if not e.fire(Vector2(200,130), Vector2(300,130)).ok:
         return {"ok": false, "error": "入场或射击失败"}
-    if e.fire(Vector2.ZERO, Vector2.RIGHT).ok or not e.search_container("entrance_crate").ok:
+    if e.fire(Vector2(200,130), Vector2(300,130)).ok or not _open_box(e,"entrance_crate").ok:
         return {"ok": false, "error": "冷却或搜刮异常"}
-    e.search_container("repair_locked")
+    _open_box(e,"repair_locked")
     if not e.extract().ok or not e.report_pending():
         return {"ok": false, "error": "撤离没有待查看摘要"}
     var last: Dictionary = c.state.last_exploration_result
@@ -676,7 +690,7 @@ func _test_exploration_failure_keeps_objective() -> Dictionary:
     var exploration = context.get("exploration")
     if not exploration.start_exploration("old_yard").get("ok", false):
         return {"ok": false, "error": "倒地测试无法进入旧货场"}
-    if not exploration.search_container("repair_locked").get("ok", false):
+    if not _open_box(exploration,"repair_locked").get("ok", false):
         return {"ok": false, "error": "倒地测试无法取得铁路图纸"}
     var failed: Dictionary = exploration.fail_exploration()
     if failed.get("status", "") != "failed":
@@ -703,8 +717,8 @@ func _test_party() -> Dictionary:
     c.party.set_party(["engineer_mai"])
     if not c.exploration.start_exploration("old_yard").ok or c.party.set_party(before).ok:
         return {"ok": false, "error": "停靠换人或探索锁定失败"}
-    c.exploration.search_container("repair_locked")
-    c.exploration.search_container("shelf_crate")
+    _open_box(c.exploration,"repair_locked")
+    _open_box(c.exploration,"shelf_crate")
     c.exploration.extract()
     return {"ok": c.quests.get_quest_status("quest_departure").status == "ready"}
 
@@ -714,8 +728,9 @@ func _extracted(second: String) -> Dictionary:
     c.travel.start_travel("old_yard")
     c.travel.resolve_pending_event("engineer_repair")
     c.exploration.start_exploration("old_yard")
-    c.exploration.apply_player_damage(50)
-    c.exploration.search_container("repair_locked")
+    c.state.exploration.player_health = 50
+    c.exploration.battle.lead.health = 50
+    _open_box(c.exploration,"repair_locked")
     c.exploration.extract()
     return c
 
@@ -735,15 +750,19 @@ func _test_retry() -> Dictionary:
     c.travel.start_travel("old_yard")
     c.travel.resolve_pending_event("engineer_repair")
     e.start_exploration("old_yard")
-    e.search_container("repair_locked")
-    if c.quests.claim_reward("quest_departure").ok or e.search_container("repair_locked").ok:
+    _open_box(e,"repair_locked")
+    if c.quests.claim_reward("quest_departure").ok or _open_box(e,"repair_locked").ok:
         return {"ok": false, "error": "临时库存提前结算或重复搜刮"}
-    e.apply_player_damage(999)
+    e.battle.enter(Vector2(200,130))
+    var source: Dictionary = e.battle.run.enemies[0]
+    source.position = Vector2(378,130)
+    e.battle.launch(source,Vector2.LEFT,300,999,864)
+    e.step(Vector2.ZERO,0.25)
     if e.fail_exploration().ok or c.state.inventory.railway_map != 1:
         return {"ok": false, "error": "倒地结算异常"}
     e.start_exploration("old_yard")
-    e.search_container("repair_locked")
-    e.search_container("shelf_crate")
+    _open_box(e,"repair_locked")
+    _open_box(e,"shelf_crate")
     c.state.inventory.medical_supply = 99
     var before: Dictionary = c.state.inventory.duplicate()
     if e.extract().ok or c.state.inventory != before or not e.is_active():
@@ -881,8 +900,8 @@ func _test_presets() -> Dictionary:
         c.travel.start_travel("old_yard")
         c.travel.resolve_pending_event("engineer_repair")
         c.exploration.start_exploration("old_yard")
-        c.exploration.search_container("repair_locked")
-        c.exploration.search_container("shelf_crate")
+        _open_box(c.exploration,"repair_locked")
+        _open_box(c.exploration,"shelf_crate")
         c.exploration.extract()
         c.quests.claim_reward("quest_departure")
         c.train.install_module(1, "disassembly_bench")
@@ -915,9 +934,11 @@ func _test_weapon_fire() -> Dictionary:
         var run: Dictionary = c.state.exploration
         var row: Dictionary = c.registry.get_row("weapons", c.registry.get_row("companions", leader).starting_weapon_id)
         var settings: Dictionary = c.registry.get_document("explorations").settings
-        var origin := Vector2(110, 270)
-        var target := Vector2(410, 270)
+        var origin := Vector2(181, 130)
+        var target := Vector2(419, 130)
+        run.enemies[0].position = target
         var ammo: int = c.inventory.get_amount("ammo")
+        service.battle.enter(origin)
         if not service.fire(origin, target).ok or c.inventory.get_amount("ammo") != ammo - int(row.ammo_cost_per_shot):
             return {"ok": false, "error": "弹耗错误 " + leader}
         var bullet: Dictionary = run.projectiles[0]
@@ -933,8 +954,9 @@ func _test_weapon_fire() -> Dictionary:
         var expected := int(raider.max_health) - hits.size() * int(row.damage)
         if raider.health != expected:
             return {"ok": false, "error": "伤害错误 " + leader}
-        service.fire(Vector2(300, 270), target)
-        if service.advance_projectiles(1.0).size() != 1 or raider.health != expected - int(row.damage):
+        service.battle.enter(Vector2(330,130))
+        service.fire(Vector2(330, 130), target)
+        if service.advance_projectiles(1.0).is_empty() or raider.health != expected - int(row.damage):
             return {"ok": false, "error": "近距离未命中 " + leader}
     return {"ok": true}
 
@@ -945,12 +967,16 @@ func _test_projectile_collision() -> Dictionary:
     var run: Dictionary = c.state.exploration
     var far: Dictionary = run.enemies[0]
     var near: Dictionary = run.enemies[1]
-    near.position = {"x": 240, "y": 270}
-    var origin := Vector2(110, 270)
-    var target := Vector2(410, 270)
+    far.position = Vector2(378,130)
+    near.group = "A"
+    near.position = Vector2(260,130)
+    var origin := Vector2(181, 130)
+    var target := Vector2(410, 130)
     var service = c.exploration
     # A nearer enemy outside the line of fire must never steal the shot.
-    run.enemies[2].position = {"x": 125, "y": 300}
+    run.enemies[2].group = "A"
+    run.enemies[2].position = Vector2(220,160)
+    service.battle.enter(origin)
     near.health = 1
     service.fire(origin, target)
     var hits: Array = service.advance_projectiles(1.0)
@@ -968,10 +994,11 @@ func _test_projectile_guards() -> Dictionary:
     if not c.ok:
         return c
     var service = c.exploration
-    var origin := Vector2(110, 270)
-    var target := Vector2(410, 270)
+    var origin := Vector2(181, 130)
+    var target := Vector2(410, 130)
     var run: Dictionary = c.state.exploration
     c.state.inventory.ammo = 2
+    service.battle.enter(origin)
     if service.fire(origin, origin).ok or not service.fire(origin, target).ok or service.fire(origin, target).ok or c.state.inventory.ammo != 1:
         return {"ok": false, "error": "无效瞄准或冷却扣弹"}
     service.advance_projectiles(float(service.current_weapon().fire_interval_seconds))
@@ -986,6 +1013,7 @@ func _test_projectile_guards() -> Dictionary:
     if service.fire(origin, target).ok or not service.advance_projectiles(1.0).is_empty():
         return {"ok": false, "error": "离开战场仍可射击"}
     service.start_exploration("old_yard")
+    service.battle.enter(origin)
     if not c.state.exploration.projectiles.is_empty() or not service.fire(origin, target).ok:
         return {"ok": false, "error": "新探索继承旧弹道或冷却"}
     c.registry.get_document("explorations").settings.projectile_speed_mps = 0

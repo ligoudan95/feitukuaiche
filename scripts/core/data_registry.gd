@@ -2,7 +2,7 @@ extends RefCounted
 
 const CONFIG_ROOT := "res://config_demo/"
 const CSV_FILES := ["resources", "train_car_types", "train_modules", "companions", "weapons", "enemies", "maps"]
-const JSON_FILES := ["initial_state", "loot_tables", "quests", "events", "routes", "explorations", "input_actions", "debug", "feedback"]
+const JSON_FILES := ["initial_state", "loot_tables", "quests", "events", "routes", "explorations", "input_actions", "debug", "feedback", "combat_rules", "enemy_behaviors", "presentation"]
 
 var tables: Dictionary = {}
 var documents: Dictionary = {}
@@ -21,6 +21,8 @@ func load_all() -> bool:
     _validate_m4_contract()
     _validate_feedback()
     _validate_controls()
+    if errors.is_empty():
+        preload("res://scripts/core/yard_validation.gd").new().validate(self, errors)
     return errors.is_empty()
 
 func get_row(table_name: String, row_id: String) -> Dictionary:
@@ -254,8 +256,8 @@ func _validate_m4_contract() -> void:
         errors.append("initial_state.json.version / state.content_version expected 2")
     if get_document("quests").get("version") != 2:
         errors.append("quests.json.version expected 2")
-    if get_document("explorations").get("version") != 4:
-        errors.append("explorations.json.version expected 4")
+    if get_document("explorations").get("version") != 6:
+        errors.append("explorations.json.version expected 6")
     if not doc.get("party") is Dictionary:
         errors.append("initial_state.json.party missing or invalid")
         return

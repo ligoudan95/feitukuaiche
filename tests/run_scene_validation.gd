@@ -117,21 +117,27 @@ func _run() -> void:
         _check(level.scout_hint.is_empty(), "未带任不应获得侦察提示")
         var raider: Dictionary = level.enemies[0]
         await _shooting_checks(level, raider)
-        level.player_position = Vector2(raider.position.x, raider.position.y)
-        level._update_enemy_pressure(0.7)
+        for i in 40:
+            if raider.warning:
+                break
+            level._physics_process(1.0/60)
         _check(raider.warning and level.under_attack and App.game_state.exploration.player_health == 100, "预警时提前伤害")
         level.player_position = Vector2(level.map_config.spawn.x, level.map_config.spawn.y)
-        level._update_enemy_pressure(1.0)
-        _check(not raider.warning and raider.attack_timer == 0.0, "离开范围未取消预警")
+        level._physics_process(1.0/60)
+        _check(not raider.warning and raider.mode == "return", "离开范围未取消预警")
         var box: Dictionary = App.exploration_service.get_container("repair_locked")
         level.player_position = Vector2(box.position.x, box.position.y)
         level._update_interaction_hint()
         _check(level.interaction_label.text.contains("机械零件"), "未显示箱子收益")
         level._try_interact()
+        _check(not App.game_state.exploration.objective_item_obtained, "锁箱跳过读条")
+        for i in 60:
+            level._physics_process(1.0/60)
         level._update_interaction_hint()
         _check(level.objective_label.text.contains("西侧入口") and level.result_label.text.contains("铁路图纸"), "未提示入包与撤离")
         _check(App.game_state.exploration.objective_item_obtained, "维修棚互动失败")
-        App.exploration_service.apply_player_damage(50)
+        level.battle.lead.health = 50
+        App.game_state.exploration.player_health = 50
         var exit: Dictionary = level.map_config.extraction
         level.player_position = Vector2(exit.x, exit.y)
         await _return_checks(level, saves)
@@ -212,11 +218,20 @@ func _run() -> void:
     level = scene_tree.current_scene
     if level != null and App.exploration_service.is_active():
         _check(not level.scout_hint.is_empty(), "带任未触发侦察提示")
-        App.exploration_service.search_container("repair_locked")
-        App.exploration_service.apply_player_damage(int(App.game_state.exploration.player_health) - 1)
+        level.player_position = Vector2(760,360)
+        level._try_interact()
+        for i in 60:
+            level._physics_process(1.0/60)
+        level.battle.lead.health = 1
+        App.game_state.exploration.player_health = 1
         var enemy: Dictionary = level.enemies[0]
-        level.player_position = Vector2(enemy.position.x, enemy.position.y)
-        level._update_enemy_pressure(float(App.data_registry.get_row("enemies", enemy.enemy_id).attack_interval_seconds))
+        enemy.position = Vector2(378,130)
+        level.player_position = Vector2(200,130)
+        for i in 140:
+            if not App.exploration_service.is_active():
+                break
+            level.battle.presented()
+            level._physics_process(1.0/60)
         await scene_tree.process_frame
         await scene_tree.process_frame
     _check(scene_tree.current_scene != null and scene_tree.current_scene.scene_file_path == "res://scenes/Main.tscn" and App.game_state.get("last_exploration_result", {}).get("status") == "failed", "倒地没有返回火车")
@@ -827,7 +842,24 @@ func _pause_checks(saves: TestSave) -> void:
     await _escape()
     await _escape()
     var enemy: Dictionary = level.enemies[0]
-    level.player_position = Vector2(enemy.position.x, enemy.position.y) + Vector2.LEFT * 60
+    var fog: Sprite2D = level.get_node("ExplorationFog")
+    var silhouette: Node2D = level.view.silhouettes[enemy.id]
+    _check(not silhouette.visible and fog.z_index < silhouette.z_index and fog.z_index > level.get_node("YardGround").z_index,"迷雾图层或开局遮挡错误")
+    _check(fog.material.get_shader_parameter("explored") == level.view.known_map and fog.material.get_shader_parameter("visible_mask") == level.view.live_map,"视野遮罩未接入材质")
+    level.player_position = Vector2(380,170)
+    level.view.update_sight(0.2,false)
+    _check(silhouette.visible and silhouette.self_modulate.a == 1,"进入视野未显示敌人")
+    level.player_position = Vector2(110,270)
+    level.view.update_sight(0.2,false)
+    var opacity := silhouette.self_modulate.a
+    _check(silhouette.visible and opacity > 0 and opacity < 1,"墙后敌人没有逐渐淡出")
+    await _escape()
+    await scene_tree.process_frame
+    _check(scene_tree.paused and silhouette.self_modulate.a == opacity,"暂停未冻结敌人淡出")
+    await _escape()
+    level.view.update_sight(0.5,false)
+    _check(not silhouette.visible,"淡出后仍显示敌人")
+    level.player_position = Vector2(220,130)
     _key(KEY_D)
     _left_click_event(level.to_global(level.player_position + Vector2.DOWN * 100), true)
     _check(level.trigger_held and level.movement_keys.move_right > 0, "未开始持续射击和移动")
@@ -849,6 +881,7 @@ func _pause_checks(saves: TestSave) -> void:
     _left_click_event(level.to_global(position), false)
     _key(KEY_D, false)
     _key(KEY_D)
+    await scene_tree.physics_frame
     await scene_tree.process_frame
     _check(level.player_position.x > position.x, "重新按下移动无效")
     _key(KEY_D, false)
@@ -894,8 +927,24 @@ func _controller_checks(level) -> void:
     _key(KEY_G)
     _key(KEY_G, false)
     _check(run.cleared_containers.has("entrance_crate"), "改键后 G 未实际搜刮")
+    var dead: Dictionary = level.enemies[0]
+    dead.position = Vector2(296,180)
+    level.battle.launch(level.battle.lead,Vector2.RIGHT,120,99,864)
+    for i in 3:
+        level._physics_process(1.0/60)
+    await scene_tree.process_frame
+    _check(dead.defeated and not level.view.silhouettes[dead.id].visible and level.interaction_label.text.contains("尸体"),"死亡未切换为可搜刮尸体")
+    var carried: int = run.temporary_inventory.ammo
+    _key(KEY_G)
+    _key(KEY_G,false)
+    _check(run.drops[dead.id].searched and run.temporary_inventory.ammo == carried+2,"改键后搜身未入临时背包")
+    _pad(JOY_BUTTON_A,true)
+    _pad(JOY_BUTTON_A,false)
+    _check(run.temporary_inventory.ammo == carried+2,"重复搜身发放物资")
     level.player_position = Vector2(box.position.x, box.position.y)
     _pad(JOY_BUTTON_A, true)
+    for i in 60:
+        level._physics_process(1.0/60)
     _pad(JOY_BUTTON_A, false)
     _check(run.objective_item_obtained, "手柄 A 未开箱")
     level.player_position = Vector2(level.map_config.extraction.x, level.map_config.extraction.y)
@@ -911,6 +960,7 @@ func _controller_checks(level) -> void:
     _check(level.player_position == pos, "死区内角色漂移")
     _axis(JOY_AXIS_LEFT_X, 0.9)
     _axis(JOY_AXIS_RIGHT_Y, 0.9)
+    await scene_tree.physics_frame
     await scene_tree.process_frame
     _check(level.player_position.x > pos.x and level.mouse_position.y > level.player_position.y, "双摇杆移动瞄准失败")
     for i in 100:
@@ -918,6 +968,10 @@ func _controller_checks(level) -> void:
             break
         await scene_tree.process_frame
     var ammo: int = App.game_state.inventory.ammo
+    _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+    _check(not level.trigger_held and App.game_state.inventory.ammo == ammo, "车门圈内 RT 误射")
+    _axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+    level.player_position = Vector2(230,160)
     _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
     _check(level.trigger_held and App.game_state.inventory.ammo == ammo - 1, "RT 未开火")
     await _escape()
@@ -1000,7 +1054,8 @@ func _left_click_event(point: Vector2, pressed: bool) -> void:
 func _shooting_checks(level, raider: Dictionary) -> void:
     var ammo: int = App.inventory_service.get_amount("ammo")
     var health: int = raider.health
-    var target := Vector2(raider.position.x, raider.position.y)
+    var target := Vector2(378,130)
+    raider.position = target
     var window := scene_tree.root
     var original := window.size
     for size in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1080)]:
@@ -1022,6 +1077,10 @@ func _shooting_checks(level, raider: Dictionary) -> void:
     for frame in 4:
         await scene_tree.process_frame
     var run: Dictionary = App.game_state.exploration
+    _left_click_event(level.to_global(target), true)
+    _left_click_event(level.to_global(target), false)
+    _check(run.projectiles.is_empty() and App.inventory_service.get_amount("ammo") == ammo,"安全区射击扣弹")
+    level.player_position = Vector2(181,130)
     # Press and release before a process frame. No direct calls to the firing method.
     _left_click_event(level.to_global(target), true)
     _check(level.flash_time > 0.0, "缺少枪口反馈")
@@ -1036,26 +1095,27 @@ func _shooting_checks(level, raider: Dictionary) -> void:
     var motion := InputEventMouseMotion.new()
     motion.position = level.to_global(level.player_position + Vector2.DOWN * 150)
     scene_tree.root.push_input(motion, true)
+    await scene_tree.physics_frame
     await scene_tree.process_frame
     _check(bullet.direction.is_equal_approx(Vector2.RIGHT) and level.to_global(level.mouse_position).is_equal_approx(motion.position), "移动准星改变了在途弹道")
     _check(bullet.position.x > first.x and is_equal_approx(bullet.position.y, target.y), "子弹没有向鼠标飞行")
     for frame in 120:
         if run.projectiles.is_empty():
             break
-        await scene_tree.process_frame
+        await scene_tree.physics_frame
     _check(run.projectiles.is_empty() and raider.health == health - 12 and not level.impacts.is_empty(), "命中或弹道清理错误")
     var away: Vector2 = level.to_global(level.player_position + Vector2.DOWN * 150)
     _left_click_event(away, true)
     for frame in 90:
         if run.projectiles.size() == 2:
             break
-        await scene_tree.process_frame
+        await scene_tree.physics_frame
     _check(run.projectiles.size() == 2 and App.inventory_service.get_amount("ammo") == ammo - 3, "按住左键未按射速连发")
     _left_click_event(away, false)
     for frame in 120:
         if run.projectiles.is_empty():
             break
-        await scene_tree.process_frame
+        await scene_tree.physics_frame
     _check(run.projectiles.is_empty() and raider.health == health - 12 and App.inventory_service.get_amount("ammo") == ammo - 3, "松开后继续开火或空射命中")
     var button: Vector2 = level.extraction_button.get_global_rect().get_center()
     _left_click_event(button, true)

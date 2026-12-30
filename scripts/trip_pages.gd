@@ -23,7 +23,7 @@ static func preparation(side: Container, plan: Dictionary) -> void:
 	elif plan.has_objective:
 		note(side, "铁路图纸已带回。可搜集补给后从西侧入口撤离。")
 	else:
-		note(side, "前往东南维修棚取得铁路图纸，返回西侧入口撤离。")
+		note(side, "前往东南维修棚，按住互动键开启金色锁箱。可从西侧车门提前撤离。")
 	if not plan.scout_hint.is_empty() and not plan.has_objective:
 		note(side, plan.scout_hint, true)
 	if App.in_debug():

@@ -129,7 +129,7 @@ def test_config_reject_duplicate_json_ids():
 
 def test_m5_feedback_configuration():
     exploration = read_json("explorations.json")
-    assert exploration["version"] == 4
+    assert exploration["version"] == 6
     assert all(exploration["settings"][key] > 0 for key in ("interaction_radius", "pixels_per_meter", "movement_scale", "projectile_speed_mps", "enemy_radius_px", "projectile_radius_px"))
     for enemy in read_csv("enemies.csv"):
         assert 0 < float(enemy["warning_seconds"]) <= float(enemy["attack_interval_seconds"])

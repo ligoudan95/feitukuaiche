@@ -1,5 +1,9 @@
 ﻿{
-  "version": 1,
+  "version": 2,
+  "corpses": {
+    "raider": {"ammo": 2},
+    "hound": {"scrap": 1}
+  },
   "tables": {
     "loot_old_yard_basic": {
       "rolls": 3,

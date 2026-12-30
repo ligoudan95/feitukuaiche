@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "sample": "res://scripts/yard_actor.gd",
+  "directions": ["E","SE","S","SW","W","NW","N","NE"],
+  "frame": [128,128], "feet": [64,100],
+  "frames": {"idle":4,"walk":8,"aim":1,"fire":3,"search":6,"hit":2,"fall":6,"rise":4},
+  "sounds": {"track":"warning", "lock":"lock", "growl":"growl", "fire":"shot", "hit":"hit", "step":"step", "pounce":"rush"}
+}
