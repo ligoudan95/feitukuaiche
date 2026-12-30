@@ -76,6 +76,28 @@ func get_container(container_id: String) -> Dictionary:
             return container
     return {}
 
+func nearby_container(position: Vector2) -> Dictionary:
+    if not is_active():
+        return {}
+    var selected := {}
+    var limit: float = registry.get_document("explorations").settings.interaction_radius
+    var config := get_config(state.exploration.map_id)
+    var best := INF
+    var priority := false
+    for box in config.containers:
+        if box.id in state.exploration.cleared_containers:
+            continue
+        var distance := position.distance_to(Vector2(box.position.x, box.position.y))
+        var objective: bool = not state.exploration.objective_item_obtained and box.id == config.objective_container_id
+        if distance > limit or (priority and not objective):
+            continue
+        if not selected.is_empty() and priority == objective and (distance > best or (distance == best and box.id >= selected.id)):
+            continue
+        priority = objective
+        best = distance
+        selected = box
+    return selected
+
 func search_container(container_id: String) -> Dictionary:
     if not is_active():
         return {"ok": false, "error": "当前没有进行中的探索"}
@@ -275,10 +297,20 @@ func tick_attack(enemy: Dictionary, distance: float, delta: float) -> Dictionary
         return apply_player_damage(int(row.damage))
     return {"alert": enemy.warning and not was_warning}
 
-func needs_parts() -> bool:
+func missing_parts() -> int:
     if not is_active() or state.quests.quest_departure.status == "claimed":
-        return false
+        return 0
     for goal in registry.get_document("quests").quests.quest_departure.objectives:
         if goal.target_id == "mechanical_part":
-            return inventory.get_amount(goal.target_id) + int(state.exploration.temporary_inventory.get(goal.target_id, 0)) < goal.amount
-    return false
+            return maxi(0, int(goal.amount) - inventory.get_amount(goal.target_id) - int(state.exploration.temporary_inventory.get(goal.target_id, 0)))
+    return 0
+
+func parts_source() -> String:
+    if not is_active():
+        return ""
+    for box in get_config(state.exploration.map_id).containers:
+        if box.id in state.exploration.cleared_containers or box.rewards.get("mechanical_part", 0) <= 0:
+            continue
+        if box.requires_companion_id.is_empty() or box.requires_companion_id in state.active_companions:
+            return box.display_name
+    return ""

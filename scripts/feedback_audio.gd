@@ -16,6 +16,12 @@ func _ready() -> void:
         add_child(player)
         players[id] = player
 
+func apply_volume(settings: Dictionary) -> void:
+    for id in players:
+        var channel: float = settings.warning if id == "warning" else settings.interaction
+        var gain: float = settings.master * channel / 10000.0
+        players[id].volume_db = (-7.0 if id == "warning" else -10.0) + linear_to_db(maxf(0.00001, gain))
+
 func play(id: String) -> void:
     players[id].play()
     triggered.emit(id)

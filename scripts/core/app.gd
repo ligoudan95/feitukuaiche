@@ -8,7 +8,16 @@ const TravelServiceScript = preload("res://scripts/core/travel_service.gd")
 const ExplorationServiceScript = preload("res://scripts/core/exploration_service.gd")
 const QuestServiceScript = preload("res://scripts/core/quest_service.gd")
 
+const ControlSettings = preload("res://scripts/core/control_settings.gd")
+const DisplaySettings = preload("res://scripts/core/display_settings.gd")
+const DialogueService = preload("res://scripts/core/dialogue_service.gd")
+var dialogue: DialogueService
+signal device_changed
+
 var sounds
+var controls: ControlSettings
+var display: DisplaySettings
+var using_pad := false
 var debug_snapshot: Dictionary = {}
 var original_registry
 var quest_service
@@ -33,7 +42,10 @@ func _ready() -> void:
 		return
 	sounds = preload("res://scripts/feedback_audio.gd").new()
 	add_child(sounds)
-	_configure_input_actions()
+	controls = ControlSettings.new(data_registry.get_document("input_actions"))
+	display = DisplaySettings.new(get_window())
+	controls.load_local()
+	apply_controls()
 	save_service = SaveServiceScript.new(data_registry)
 
 func start_game(new_game: bool, confirmed := false) -> Dictionary:
@@ -102,6 +114,7 @@ func _clear_session() -> void:
 	exploration_service = null
 	companion_service = null
 	quest_service = null
+	dialogue = null
 	unsaved = false
 	save_notice = ""
 
@@ -117,6 +130,7 @@ func _rebuild_services() -> void:
 	companion_service = exploration_service.party
 	quest_service = QuestServiceScript.new()
 	quest_service.setup(data_registry, inventory_service, game_state, travel_service)
+	dialogue = DialogueService.new(data_registry, game_state)
 
 func enter_exploration(map_id: String, prepared: Dictionary = {}) -> Dictionary:
 	if exploration_service == null:
@@ -158,32 +172,29 @@ func dismiss_report() -> Dictionary:
 		return {"ok": true}
 	return autosave()
 
-func _configure_input_actions() -> void:
-	var actions: Dictionary = data_registry.get_document("input_actions").get("actions", {})
-	var key_codes := {
-		"W": KEY_W, "A": KEY_A, "S": KEY_S, "D": KEY_D,
-		"Q": KEY_Q, "E": KEY_E, "F": KEY_F, "R": KEY_R,
-		"SPACE": KEY_SPACE, "ESCAPE": KEY_ESCAPE
-	}
-	for action_name in actions:
-		if not InputMap.has_action(action_name):
-			InputMap.add_action(action_name)
-		for binding in actions[action_name]:
-			if not binding is String:
-				continue
-			if binding == "MOUSE_BUTTON_LEFT":
-				var mouse_event := InputEventMouseButton.new()
-				mouse_event.button_index = MOUSE_BUTTON_LEFT
-				InputMap.action_add_event(action_name, mouse_event)
-			elif binding == "JOY_BUTTON_START":
-				var start := InputEventJoypadButton.new()
-				start.button_index = JOY_BUTTON_START
-				InputMap.action_add_event(action_name, start)
-			elif key_codes.has(binding):
-				var key_event := InputEventKey.new()
-				var key_code: Key = int(key_codes[binding]) as Key
-				key_event.physical_keycode = key_code
-				InputMap.action_add_event(action_name, key_event)
+func apply_controls() -> void:
+	controls.apply_bindings()
+	display.apply(controls.values)
+	sounds.apply_volume(controls.values)
+	device_changed.emit()
+
+func hint(id: String) -> String:
+	return controls.hint(data_registry.label(id), using_pad)
+
+func observe_device(event: InputEvent) -> void:
+	if controls == null:
+		return
+	var pad := event is InputEventJoypadButton or event is InputEventJoypadMotion
+	if event is InputEventJoypadMotion:
+		var trigger: bool = event.axis in [JOY_AXIS_TRIGGER_LEFT, JOY_AXIS_TRIGGER_RIGHT]
+		var threshold: float = controls.config.limits.trigger_threshold if trigger else controls.values.deadzone / 100.0
+		if absf(event.axis_value) <= threshold:
+			return
+	if not pad and not event is InputEventKey and not event is InputEventMouse:
+		return
+	if pad != using_pad:
+		using_pad = pad
+		device_changed.emit()
 
 func save_exploration_result() -> Dictionary:
 	var result := autosave()

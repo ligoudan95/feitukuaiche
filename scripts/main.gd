@@ -5,6 +5,7 @@ const RailMap = preload("res://scripts/rail_map.gd")
 const Panels = preload("res://scripts/train_panels.gd")
 const TripPages = preload("res://scripts/trip_pages.gd")
 var outlook: Control
+var conversation: Control
 var prepared: Dictionary = {}
 var reward_id := ""
 var return_page := "train"
@@ -41,6 +42,10 @@ func _ready() -> void:
 		App.return_to_title.call_deferred()
 		return
 	_build_ui()
+	conversation = preload("res://scripts/dialogue_panel.gd").new()
+	conversation.finished.connect(_finish_line)
+	add_child(conversation)
+	App.device_changed.connect(_update_guidance)
 	status_label.text = App.save_notice
 	App.save_notice = ""
 	_restore_page()
@@ -125,22 +130,28 @@ func _build_ui() -> void:
 		debug.name = "debug"
 		debug.toggle_mode = true
 
+func _update_guidance() -> void:
+	if page in ["summary", "reward", "moving"]:
+		return
+	guidance_label.text = App.controls.hint(App.quest_service.guidance(), App.using_pad)
+	if App.in_debug():
+		guidance_label.text = App.data_registry.label("debug_active") + "    /    " + guidance_label.text
+
 func _refresh() -> void:
 	var train: Dictionary = App.train_service.get_train_summary()
 	var pending: bool = not App.game_state.pending_travel.is_empty()
 	var station: Dictionary = App.data_registry.get_row("maps", App.game_state.current_node_id)
 	station_label.text = "途中  /  断轨" if pending else station.display_name + "  /  停靠"
 	resources_label.text = "燃料 %d     电力 %d / %d     货币 %d     废料 %d     零件 %d" % [train.fuel_amount, train.total_power_used, train.total_power_output, App.inventory_service.get_amount("credit"), App.inventory_service.get_amount("scrap"), App.inventory_service.get_amount("mechanical_part")]
-	guidance_label.text = App.data_registry.label(App.quest_service.next_step())
-	if App.in_debug():
-		guidance_label.text = App.data_registry.label("debug_active") + "    /    " + guidance_label.text
+	_update_guidance()
 	var cars: Array[Dictionary] = []
 	var names := {}
 	for id in App.data_registry.get_table("train_modules"):
 		names[id] = App.data_registry.get_row("train_modules", id).display_name
 	for i in App.train_service.get_cars().size():
 		cars.append(App.train_service.get_car_summary(i))
-	profile.update_train(cars, names, pending or moving)
+	var locked: bool = pending or moving or App.exploration_service.report_pending()
+	profile.update_train(cars, names, locked)
 	if moving:
 		page = "moving"
 	elif pending or (page == "car" and profile.focused < 0):
@@ -165,11 +176,25 @@ func _refresh() -> void:
 		Panels.label(car_buttons, "左右拖动查看", 14, Panels.MINT)
 	for child in car_buttons.get_children():
 		if child is Button:
-			child.disabled = pending or moving
+			child.disabled = locked
 	for button in navigation.get_children():
-		button.disabled = pending or moving
+		button.disabled = locked
 		button.set_pressed_no_signal(button.name == page)
 	_refresh_panel()
+	_focus_page.call_deferred()
+
+func _focus_page() -> void:
+	if not is_inside_tree() or get_tree().paused or moving or conversation.visible:
+		return
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus and focus.is_visible_in_tree() and not (focus is BaseButton and focus.disabled):
+		return
+	var candidates: Array = [rail_map.cards] if page == "event" else [side, actions, car_buttons, navigation]
+	for group in candidates:
+		for button in group.find_children("*", "Button", true, false):
+			if button.is_visible_in_tree() and not button.disabled:
+				button.grab_focus()
+				return
 
 func _refresh_panel() -> void:
 	profile.selected_slot = -1
@@ -225,6 +250,14 @@ func _refresh_panel() -> void:
 			quest_box = side
 			_heading(side, "任务日志")
 			_refresh_quests()
+		"journal":
+			_heading(side, "列车通讯记录")
+			for id in App.dialogue.entries():
+				var entry := App.dialogue.line(id, true)
+				var suffix := "（已跳过）" if App.dialogue.entries()[id].skipped else ""
+				var button := Panels.button(side, entry.name + suffix + "  ·  " + entry.text, conversation.present.bind(entry))
+				button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			back_button.text = "返回任务日志"
 		"debug":
 			debug_box = side
 			_refresh_debug()
@@ -235,8 +268,19 @@ func _refresh_panel() -> void:
 			if App.quest_service.next_step() in ["claim", "relay"]:
 				_add_button(side, "前往任务领奖", _open_reward)
 			if App.quest_service.next_step() == "prepare":
-				_note(side, "麦  ·  “这儿还缺个拆解台。”", true)
 				_note(side, "点击亮着黄灯的工坊车厢，查看设备与解锁条件。")
+			elif App.quest_service.next_step() == "install":
+				_workshop_link(side)
+			elif App.quest_service.next_step() == "need_engineer":
+				_add_button(side, "调整出战队伍", _show_page.bind("party"))
+
+func _finish_line(view: Dictionary, skipped: bool) -> void:
+	if App.dialogue.finish(view, skipped):
+		_checkpoint()
+	if page == "car" and view.id == "bench_installed":
+		_restore_selection.call_deferred("Remove_" + App.data_registry.get_row("maps", "red_relay").required_module_id, return_scroll)
+	else:
+		_focus_page.call_deferred()
 
 func _show_page(target: String) -> void:
 	if moving or not App.game_state.pending_travel.is_empty():
@@ -275,6 +319,12 @@ func _overview() -> void:
 	_show_page("train")
 
 func _back() -> bool:
+	if conversation.visible:
+		conversation.finish(true)
+		return true
+	if page == "journal":
+		_show_page("quests")
+		return true
 	if page in ["event", "moving"]:
 		return false
 	if page in ["party", "summary", "reward"] and return_page != "train":
@@ -302,7 +352,7 @@ func _back() -> bool:
 	return true
 
 func _restore_selection(button_name: String, offset: int) -> void:
-	if page != "car" or not preview.is_empty():
+	if conversation.visible or page != "car" or not preview.is_empty():
 		return
 	if not button_name.is_empty():
 		var origin := side.get_node_or_null(NodePath(button_name)) as Button
@@ -317,6 +367,9 @@ func _select_car(index: int) -> void:
 	car_focus = ""
 	profile.focus_car(index)
 	_show_page("car")
+	var gate: Dictionary = App.quest_service.relay_status()
+	if profile.cars[index].car_type_id == "workshop" and not gate.installed and not gate.unlocked:
+		conversation.present(App.dialogue.line("workshop_visit"))
 
 func _select_slot(index: int) -> void:
 	var installed: Array = profile.cars[profile.focused].installed_modules
@@ -442,6 +495,8 @@ func _prepare_route(id: String) -> void:
 	side_scroll.scroll_vertical = 0
 	_refresh()
 	back_button.grab_focus()
+	if id == "old_yard":
+		conversation.present(App.dialogue.line("yard_route"))
 
 func _show_event() -> void:
 	var travel: Dictionary = App.game_state.pending_travel
@@ -668,6 +723,8 @@ func _commit(quote: Dictionary) -> void:
 	var is_installed: bool = quote.module_id in profile.cars[profile.focused].installed_modules
 	var next_button: String = ("Remove_" if is_installed else "Install_") + quote.module_id
 	_restore_selection.call_deferred(next_button, return_scroll)
+	if result.ok and not quote.removing and not App.quest_service.relay_status().unlocked and quote.module_id == App.data_registry.get_row("maps", "red_relay").required_module_id:
+		conversation.present(App.dialogue.line("bench_installed"))
 
 func _add_button(parent: Container, text: String, callback: Callable) -> void:
 	Panels.button(parent, text, callback)
@@ -752,6 +809,8 @@ func _workshop_link(parent: Container) -> void:
 			return
 
 func _refresh_quests() -> void:
+	if not App.dialogue.entries().is_empty():
+		_add_button(quest_box, "查看通讯记录", _show_page.bind("journal"))
 	if not App.game_state.get("last_exploration_result", {}).is_empty():
 		_add_button(quest_box, "回看上次结算", _show_page.bind("summary"))
 	var captions := {"locked": "未开放", "active": "进行中", "ready": "可领取", "claimed": "已领取"}
@@ -767,8 +826,13 @@ func _refresh_quests() -> void:
 		if quest.status == "ready":
 			_add_button(quest_box, "前往任务领奖", _open_reward)
 		elif quest.quest_id == "quest_departure":
-			_note(quest_box, "带麦去维修棚找图纸。零件不够时搜货架箱。", true)
-			_add_button(quest_box, "查看铁路图", _show_page.bind("route"))
+			var step: String = App.quest_service.next_step()
+			if step == "need_engineer":
+				_add_button(quest_box, "调整出战队伍", _show_page.bind("party"))
+			elif step in ["enter", "parts"]:
+				_add_button(quest_box, "下车准备", _show_page.bind("prepare"))
+			else:
+				_add_button(quest_box, "查看铁路图", _show_page.bind("route"))
 	if App.quest_service.next_step() == "install":
 		_workshop_link(quest_box)
 	quest_box.add_child(HSeparator.new())

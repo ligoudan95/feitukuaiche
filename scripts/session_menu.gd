@@ -5,6 +5,9 @@ var panel: VBoxContainer
 var previous_focus: Control
 var confirming := false
 var back_requested: Callable
+var preferences: Control
+var settings_host: CenterContainer
+var battle_input: Callable
 signal paused
 
 func _ready() -> void:
@@ -24,6 +27,10 @@ func _ready() -> void:
 	panel.custom_minimum_size.x = 370
 	panel.add_theme_constant_override("separation", 13)
 	center.add_child(panel)
+	settings_host = CenterContainer.new()
+	settings_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	settings_host.hide()
+	backdrop.add_child(settings_host)
 	if is_title:
 		_title_page()
 	else:
@@ -86,10 +93,33 @@ func _title_page(error := "") -> void:
 			message += "\n正式存档不可用。恢复后请检查进度并手动保存。"
 	elif save.damaged:
 		message = "存档损坏或版本不兼容，未找到可用备份。原文件已保留。"
+	if not App.controls.notice.is_empty():
+		message += "\n" + App.controls.notice
 	_page("废土驾驶列车", message if error.is_empty() else error, not error.is_empty() or save.damaged)
 	_button(caption, _start.bind(false), save.available, not save.available)
 	_button("新游戏", _start.bind(true), not save.available)
+	_button("设置", _open_settings)
 	_button("退出游戏", get_tree().quit)
+
+func _open_settings() -> void:
+	panel.hide()
+	settings_host.show()
+	preferences = preload("res://scripts/settings_panel.gd").new()
+	preferences.closed.connect(_close_settings)
+	settings_host.add_child(preferences)
+
+func _close_settings() -> void:
+	settings_host.hide()
+	preferences.queue_free()
+	preferences = null
+	panel.show()
+	if is_title:
+		_title_page()
+	else:
+		_pause_page()
+	for child in panel.get_children():
+		if child is Button and child.text == "设置":
+			child.grab_focus()
 
 func _start(new_game: bool, overwrite := false) -> void:
 	var result := App.start_game(new_game, overwrite)
@@ -121,6 +151,7 @@ func _pause_page(error := "") -> void:
 		message = "进度尚未保存。恢复后请重试保存，退出会丢失未保存的进度。"
 	_page("已暂停", message if error.is_empty() else error, App.unsaved or not error.is_empty())
 	_button("恢复游戏", _resume, true)
+	_button("设置", _open_settings)
 	_button("返回标题", _leave.bind(false))
 	_button("退出游戏", _leave.bind(true))
 
@@ -131,6 +162,8 @@ func _resume() -> void:
 		previous_focus.grab_focus()
 
 func _request_quit() -> void:
+	if preferences:
+		_close_settings()
 	open_pause()
 	_leave(true)
 
@@ -153,6 +186,15 @@ func _leave(quit: bool, confirmed := false) -> void:
 			_pause_page(result.error)
 
 func _input(event: InputEvent) -> void:
+	App.observe_device(event)
+	var viewport := get_viewport()
+	if battle_input.is_valid() and battle_input.call(event, visible):
+		viewport.set_input_as_handled()
+		return
+	if preferences:
+		if preferences.handle_input(event):
+			viewport.set_input_as_handled()
+		return
 	if not (event.is_action_pressed("ui_cancel") or (InputMap.has_action("pause") and event.is_action_pressed("pause"))):
 		return
 	get_viewport().set_input_as_handled()

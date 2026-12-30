@@ -12,6 +12,12 @@ var failures: Array[String] = []
 
 func _init() -> void:
     _run_test("配置加载", _test_config_loading)
+    _run_test("输入设备、按键冲突与保留键", _test_binding_rules)
+    _run_test("设置损坏回退与写入重试", _test_settings_recovery)
+    _run_test("输入配置错误定位", _test_input_contract)
+    _run_test("显示设置升级和越界拒绝", _test_display_contract)
+    _run_test("对白去重、无线电与日志校验", _test_dialogue_contract)
+    _run_test("材料缺口、目标优先与空箱过滤", _test_guidance)
     _run_test("安装和重复安装", _test_install_and_duplicate)
     _run_test("车厢兼容性", _test_car_compatibility)
     _run_test("拆除返还", _test_remove_refund)
@@ -80,6 +86,130 @@ func _new_context(saved: Dictionary = {}) -> Dictionary:
     var quests = preload("res://scripts/core/quest_service.gd").new()
     quests.setup(registry, inventory, state, travel)
     return {"ok": true, "quests": quests, "party": exploration.party, "registry": registry, "state": state, "inventory": inventory, "train": train, "travel": travel, "exploration": exploration}
+
+const SettingsScript = preload("res://scripts/core/control_settings.gd")
+
+func _test_binding_rules() -> Dictionary:
+    var prefs = SettingsScript.new(_new_context().registry.get_document("input_actions"))
+    var draft: Dictionary = prefs.defaults()
+    for reserved in ["ESCAPE", "1", "SPACE", "JOY_BUTTON_A", ""]:
+        if prefs.rebind(draft, "interact", 0, reserved).ok or draft != prefs.defaults():
+            return {"ok": false, "error": "允许覆盖保留绑定 " + reserved}
+    if prefs.rebind(draft, "interact", 1, "JOY_BUTTON_B").ok or prefs.rebind(draft, "pause", 0, "K").ok:
+        return {"ok": false, "error": "丢失菜单返回或暂停入口"}
+    if prefs.rebind(draft, "fire", 1, "JOY_BUTTON_Y").get("conflict") != "extract" or draft != prefs.defaults():
+        return {"ok": false, "error": "手柄冲突未拦截"}
+    prefs.rebind(draft, "fire", 1, "JOY_BUTTON_Y", true)
+    if not prefs.valid(draft) or draft.bindings.extract[1] != "JOY_AXIS_TRIGGER_RIGHT":
+        return {"ok": false, "error": "手柄换键结果不合法"}
+    draft.bindings.interact[1] = "JOY_BUTTON_Y"
+    return {"ok": not prefs.valid(draft)}
+
+func _test_settings_recovery() -> Dictionary:
+    var file := "user://control_test_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+    var prefs = SettingsScript.new(_new_context().registry.get_document("input_actions"), file)
+    var broken := FileAccess.open(file, FileAccess.WRITE)
+    broken.store_string("broken")
+    broken.close()
+    prefs.load_local()
+    if prefs.notice.is_empty() or prefs.values != prefs.defaults() or FileAccess.get_file_as_string(file) != "broken":
+        return {"ok": false, "error": "坏设置未回退或被覆盖"}
+    var draft: Dictionary = prefs.defaults()
+    draft.master = 37
+    prefs.path = file + "/unwritable.json"
+    if prefs.save_local(draft) or prefs.notice.is_empty() or prefs.values.master != 37:
+        return {"ok": false, "error": "写入失败未保留会话值"}
+    prefs.path = file
+    if not prefs.save_local(prefs.values):
+        return {"ok": false, "error": "重试保存失败"}
+    prefs.load_local()
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+    if prefs.values.master != 37 or not prefs.notice.is_empty():
+        return {"ok": false, "error": "重试后的设置无法读回"}
+    for change in [{"deadzone": 100}, {"version": 87}, {"master": -1}, {"warning": 101}, {"bindings": null}]:
+        var bad: Dictionary = prefs.defaults()
+        bad.merge(change, true)
+        if prefs.valid(bad):
+            return {"ok": false, "error": "接受无效设置 " + str(change)}
+    return {"ok": true}
+
+func _test_display_contract() -> Dictionary:
+    var registry = _new_context().registry
+    var file := "user://display_test_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+    var prefs := SettingsScript.new(registry.get_document("input_actions"), file)
+    var old := prefs.defaults()
+    old.version = 1
+    old.master = 37
+    old.bindings.interact[0] = "G"
+    for key in ["ui_scale", "mode", "subtitle_size"]:
+        old.erase(key)
+    var stream := FileAccess.open(file, FileAccess.WRITE)
+    stream.store_string(JSON.stringify(old))
+    stream.close()
+    prefs.load_local()
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+    if not prefs.notice.is_empty() or prefs.values.master != 37 or prefs.values.bindings.interact[0] != "G" or prefs.values.ui_scale != 100:
+        return {"ok": false, "error": "旧设置丢失"}
+    for change in [{"ui_scale": 89}, {"ui_scale": 131}, {"mode": "bad"}, {"subtitle_size": -1}]:
+        var invalid := prefs.defaults()
+        invalid.merge(change, true)
+        if prefs.valid(invalid):
+            return {"ok": false, "error": "接受异常显示值"}
+    return {"ok": true}
+
+func _test_dialogue_contract() -> Dictionary:
+    var c := _new_context()
+    var service := preload("res://scripts/core/dialogue_service.gd").new(c.registry, c.state)
+    var save := SaveServiceScript.new(c.registry)
+    c.party.set_party(["medic_su"])
+    var before: Dictionary = c.state.duplicate(true)
+    var view := service.line("yard_route")
+    if not view.radio or not service.finish(view, true) or service.finish(view, true):
+        return {"ok": false, "error": "重复记录或无线电错误"}
+    if not save.valid_state(c.state) or not service.line("yard_route").is_empty() or service.finish(service.line("yard_route", true), false):
+        return {"ok": false, "error": "对白日志重播改变状态"}
+    c.state.dialogue_log.entries.yard_route.speaker = "unknown"
+    if save.valid_state(c.state):
+        return {"ok": false, "error": "接受错误角色"}
+    c.state.erase("dialogue_log")
+    return {"ok": c.state == before and save.valid_state(c.state)}
+
+func _test_guidance() -> Dictionary:
+    var c := _new_context()
+    c.state.train.fuel_amount = 3
+    if not c.quests.guidance().contains("还缺 2"):
+        return {"ok": false, "error": "油耗缺口不符"}
+    c.state.train.fuel_amount = 30
+    c.travel.start_travel("old_yard")
+    c.travel.resolve_pending_event("pay_parts")
+    var e = c.exploration
+    e.start_exploration("old_yard")
+    var shelf: Dictionary = e.get_container("shelf_crate")
+    var objective: Dictionary = e.get_container("repair_locked")
+    var point := Vector2(shelf.position.x, shelf.position.y)
+    objective.position = shelf.position.duplicate()
+    if e.nearby_container(point).id != objective.id:
+        return {"ok": false, "error": "交互未优先图纸"}
+    e.search_container(objective.id)
+    if e.missing_parts() != 2 or e.parts_source() != shelf.display_name or e.nearby_container(point).id != shelf.id:
+        return {"ok": false, "error": "缺件提示未更新"}
+    e.search_container(shelf.id)
+    if not e.nearby_container(point).is_empty() or not e.parts_source().is_empty() or e.missing_parts() != 0:
+        return {"ok": false, "error": "已空箱仍被提示"}
+    e.fail_exploration()
+    e.dismiss_report()
+    return {"ok": c.quests.guidance().contains("×6") and c.quests.guidance().contains(shelf.display_name)}
+
+func _test_input_contract() -> Dictionary:
+    var registry = _new_context().registry
+    var doc: Dictionary = registry.get_document("input_actions")
+    doc.actions.interact[0] = "W"
+    registry._validate_controls()
+    if not " / ".join(registry.get_errors()).contains("actions.interact"):
+        return {"ok": false, "error": "重复动作未定位"}
+    doc.commands.cease_fire[1] = "JOY_BUTTON_A"
+    registry._validate_controls()
+    return {"ok": " / ".join(registry.get_errors()).contains("commands.cease_fire")}
 
 func _test_config_loading() -> Dictionary:
     var context: Dictionary = _new_context()

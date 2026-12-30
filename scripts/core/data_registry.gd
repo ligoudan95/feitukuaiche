@@ -20,6 +20,7 @@ func load_all() -> bool:
     _validate_refits()
     _validate_m4_contract()
     _validate_feedback()
+    _validate_controls()
     return errors.is_empty()
 
 func get_row(table_name: String, row_id: String) -> Dictionary:
@@ -383,16 +384,81 @@ func describe_resources(items: Dictionary) -> String:
         result.append("%s ×%d" % [get_row("resources", id).get("display_name", id), items[id]])
     return "  ".join(result)
 
+func _validate_controls() -> void:
+    var doc := get_document("input_actions")
+    const Controls = preload("res://scripts/core/control_settings.gd")
+    if doc.get("version") != 3 or not doc.get("actions") is Dictionary or not doc.get("commands") is Dictionary or not doc.get("defaults") is Dictionary or not doc.get("limits") is Dictionary:
+        errors.append("input_actions.json version or sections invalid")
+        return
+    var limit: Variant = doc.limits.get("max_deadzone")
+    for key in ["min_scale", "max_scale", "confirm_seconds", "min_subtitle", "max_subtitle"]:
+        if not _positive_integer(doc.limits.get(key)):
+            errors.append("input_actions.limits.%s invalid" % key)
+            return
+    var threshold: Variant = doc.limits.get("trigger_threshold")
+    if not _positive_integer(limit) or limit >= 100 or not (threshold is float or threshold is int) or not is_finite(threshold) or threshold <= 0 or threshold >= 1:
+        errors.append("input_actions.limits.max_deadzone or trigger_threshold invalid")
+        return
+    var keys := {}
+    var pads := {}
+    for id in Controls.ORDERS:
+        var combo: Variant = doc.commands.get(id)
+        if not combo is Array or combo.size() != 2 or not combo[0] is String or Controls._key(combo[0]) == KEY_NONE or not Controls.BUTTONS.has(combo[1]) or keys.has(combo[0]) or pads.has(combo[1]):
+            errors.append("input_actions.commands.%s invalid or duplicate" % id)
+            return
+        keys[combo[0]] = true
+        pads[combo[1]] = true
+    if doc.commands.size() != Controls.ORDERS.size():
+        errors.append("input_actions.commands unknown action")
+        return
+    var required := Controls.NAMES.keys() + ["aim", "pause", "command_modifier", "use_skill", "switch_companion_previous", "switch_companion_next"]
+    for id in required:
+        var pair: Variant = doc.actions.get(id)
+        var path := "input_actions.actions.%s" % id
+        if not pair is Array or pair.size() != (1 if id == "command_modifier" else 2):
+            errors.append(path + " missing or incomplete")
+            return
+        for token in pair:
+            if not token is String or (token not in ["MOUSE_POSITION", "JOY_AXIS_RIGHT"] and Controls.binding_event(token) == null) or keys.has(token):
+                errors.append(path + " invalid or duplicate binding")
+                return
+            keys[token] = true
+        if id in Controls.NAMES and (not Controls._allowed(id, 0, pair[0]) or (not id.begins_with("move_") and not Controls._allowed(id, 1, pair[1]))):
+            errors.append(path + " invalid device")
+        if id.begins_with("move_") and not pair[1].begins_with("JOY_AXIS_LEFT_"):
+            errors.append(path + " expected left stick")
+    if doc.actions.size() != required.size() or doc.actions.pause != ["ESCAPE", "JOY_BUTTON_START"] or doc.actions.aim != ["MOUSE_POSITION", "JOY_AXIS_RIGHT"] or doc.actions.command_modifier != ["JOY_AXIS_TRIGGER_LEFT"]:
+        errors.append("input_actions.actions invalid pause, aim or command_modifier")
+    var controls := Controls.new(doc)
+    if not controls.valid(controls.values):
+        errors.append("input_actions.defaults invalid settings")
+
 func _validate_feedback() -> void:
     if get_row("train_modules", "radio_terminal").get("display_name", "").is_empty():
         errors.append("train_modules.csv.radio_terminal.display_name missing for relay outlook")
     var feedback := get_document("feedback")
-    if feedback.get("version") != 1 or not feedback.get("text") is Dictionary:
+    if feedback.get("version") != 2 or not feedback.get("text") is Dictionary:
         errors.append("feedback.json.version / text invalid")
         return
     for key in "objective prepare need_engineer event enter parts claim install open travel relay finish car damaged intact workbench loot found exit return extract search controls no_ammo hit kill out_of_range danger vitals missing_parts debug debug_exit debug_active debug_add debug_repair debug_unlock debug_reload debug_ok debug_blocked".split(" "):
         if not feedback.text.get(key) is String or feedback.text[key].strip_edges().is_empty():
             errors.append("feedback.json.text.%s missing" % key)
+    var hero: Variant = feedback.get("protagonist")
+    if not hero is Dictionary or not hero.get("id") is String or hero.id.is_empty() or not hero.get("name") is String or hero.name.is_empty() or get_table("companions").has(hero.id):
+        errors.append("feedback.protagonist.id or name invalid")
+        return
+    if not feedback.get("dialogue") is Dictionary:
+        errors.append("feedback.dialogue missing")
+        return
+    for id in ["workshop_visit", "yard_route", "bench_installed"]:
+        var record: Variant = feedback.dialogue.get(id)
+        if not record is Dictionary or not record.get("line") is String or record.line.strip_edges().is_empty():
+            errors.append("feedback.dialogue.%s.line invalid" % id)
+        elif record.get("speaker") != hero.id and not get_table("companions").has(record.get("speaker")):
+            errors.append("feedback.dialogue.%s.speaker invalid" % id)
+    for key in ["parts_gap", "refit_gap", "fuel_gap", "reinstall", "unread", "no_parts_here"]:
+        if not feedback.text.get(key) is String or feedback.text[key].is_empty():
+            errors.append("feedback.text.%s missing" % key)
     if not get_document("explorations").get("settings") is Dictionary:
         errors.append("explorations.json.settings missing or invalid")
         return

@@ -4,6 +4,13 @@ var player_position := Vector2.ZERO
 var mouse_position := Vector2.ZERO
 var trigger_held := false
 var movement_keys := {"move_left": 0.0, "move_right": 0.0, "move_up": 0.0, "move_down": 0.0}
+var stick_movement := movement_keys.duplicate()
+var stick_aim := Vector2.ZERO
+var aim_direction := Vector2.RIGHT
+var modifier := false
+var swallowed := {}
+var held_axes := {}
+var await_neutral := {}
 var flash_time := 0.0
 var flash_direction := Vector2.RIGHT
 const IMPACT_LIFETIME := 0.15
@@ -14,6 +21,8 @@ var result_label: Label
 var interaction_label: Label
 var extraction_button: Button
 var pause_button: Button
+var hud_top: ColorRect
+var intel: Label
 var scout_hint := ""
 var enemies: Array = []
 var containers: Array = []
@@ -30,18 +39,25 @@ func _ready() -> void:
 	containers = map_config.get("containers", [])
 	scout_hint = App.companion_service.scout_hint(exploration.map_id)
 	_build_ui()
+	get_viewport().size_changed.connect(_layout_hud)
+	_layout_hud()
 	mouse_position = get_local_mouse_position()
 	$Pause.paused.connect(_reset_input)
+	$Pause.battle_input = _battle_input
 	queue_redraw()
 
 func _process(delta: float) -> void:
 	if not App.exploration_service.is_active():
 		return
-	var movement := Vector2(movement_keys.move_right - movement_keys.move_left, movement_keys.move_down - movement_keys.move_up).limit_length()
+	var keyboard := Vector2(movement_keys.move_right - movement_keys.move_left, movement_keys.move_down - movement_keys.move_up)
+	var stick := Vector2(stick_movement.move_right - stick_movement.move_left, stick_movement.move_down - stick_movement.move_up)
+	var movement := (keyboard + stick).limit_length()
 	var speed := _player_speed()
 	player_position += movement * speed * delta
 	player_position.x = clamp(player_position.x, 30.0, float(map_config.get("width", 960)) - 30.0)
 	player_position.y = clamp(player_position.y, 70.0, float(map_config.get("height", 540)) - 30.0)
+	if App.using_pad:
+		_aim_pad()
 	_update_shots(delta)
 	_update_enemy_pressure(delta)
 	if not App.exploration_service.is_active():
@@ -55,43 +71,151 @@ func _release_trigger() -> void:
 
 func _reset_input() -> void:
 	_release_trigger()
+	await_neutral.merge(held_axes)
+	held_axes.clear()
+	modifier = false
+	stick_aim = Vector2.ZERO
 	for action in movement_keys:
 		movement_keys[action] = 0.0
+		stick_movement[action] = 0.0
 
-func _input(event: InputEvent) -> void:
-	# Only fresh presses in this scene can initiate movement after a pause.
+func _battle_input(event: InputEvent, suspended: bool) -> bool:
+	if event is InputEventJoypadMotion:
+		return _analog(event, suspended)
+	if not App.exploration_service.is_active():
+		return false
 	if event.is_echo():
-		return
+		return not suspended
+	var token := App.ControlSettings.token_for(event)
+	if event is InputEventJoypadButton and swallowed.has(token):
+		if not event.pressed:
+			swallowed.erase(token)
+		return true
+	if suspended:
+		return false
+	if event is InputEventMouse:
+		mouse_position = make_canvas_position_local(event.position)
+		if event is InputEventMouseButton and _on_hud(event.position):
+			if not event.pressed:
+				_action(event)
+				for action in movement_keys:
+					if event.is_action_released(action):
+						movement_keys[action] = 0.0
+			return false
+	if event.is_pressed() and not token.is_empty():
+		for order in App.controls.config.commands:
+			var pair: Array = App.controls.config.commands[order]
+			if token == pair[0] or ((modifier or await_neutral.has(JOY_AXIS_TRIGGER_LEFT)) and token == pair[1]):
+				if event is InputEventJoypadButton:
+					swallowed[token] = true
+				result_label.text = "小队指令 · %s（队友战斗尚未开放）" % App.ControlSettings.ORDERS[order]
+				return true
 	for action in movement_keys:
 		if event.is_action(action):
 			movement_keys[action] = event.get_action_strength(action)
-	if event is InputEventMouse:
-		mouse_position = make_canvas_position_local(event.position)
+			return true
+	return _action(event)
+
+func _on_hud(point: Vector2) -> bool:
+	return point.y < hud_top.size.y or point.y >= interaction_label.position.y or extraction_button.get_global_rect().has_point(point) or pause_button.get_global_rect().has_point(point)
+
+func _action(event: InputEvent) -> bool:
 	if event.is_action_released("fire"):
 		_release_trigger()
-	elif event.is_action_pressed("fire") and App.exploration_service.is_active():
-		# Ignore presses originating on the HUD, even when dragged back into play.
-		if event is InputEventMouse and (extraction_button.get_global_rect().has_point(event.position) or pause_button.get_global_rect().has_point(event.position)):
-			return
+	elif event.is_action_pressed("fire"):
+		if App.using_pad:
+			_aim_pad()
 		trigger_held = true
 		_try_fire()
-
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("interact"):
+	elif event.is_action_pressed("interact"):
 		_try_interact()
 	elif event.is_action_pressed("extract"):
 		_try_extract()
+	else:
+		return false
+	return true
+
+func _analog(event: InputEventJoypadMotion, suspended: bool) -> bool:
+	var axis := event.axis
+	var trigger := axis in [JOY_AXIS_TRIGGER_LEFT, JOY_AXIS_TRIGGER_RIGHT]
+	var threshold: float = App.controls.config.limits.trigger_threshold if trigger else App.controls.values.deadzone / 100.0
+	var engaged := absf(event.axis_value) > threshold
+	if suspended:
+		if engaged:
+			await_neutral[axis] = true
+		else:
+			await_neutral.erase(axis)
+		return false
+	if await_neutral.has(axis):
+		if not engaged:
+			await_neutral.erase(axis)
+		return true
+	if not App.exploration_service.is_active():
+		return false
+	var held := held_axes.has(axis)
+	if engaged:
+		held_axes[axis] = true
+	else:
+		held_axes.erase(axis)
+	if axis == JOY_AXIS_TRIGGER_LEFT:
+		modifier = engaged
+	elif axis == JOY_AXIS_TRIGGER_RIGHT:
+		if held != engaged:
+			for action in ["fire", "interact", "extract"]:
+				if App.controls.values.bindings[action][1] == "JOY_AXIS_TRIGGER_RIGHT":
+					var edge := InputEventAction.new()
+					edge.action = action
+					edge.pressed = engaged
+					_action(edge)
+					break
+	elif axis == JOY_AXIS_RIGHT_X or axis == JOY_AXIS_RIGHT_Y:
+		stick_aim[0 if axis == JOY_AXIS_RIGHT_X else 1] = event.axis_value if engaged else 0.0
+		if not stick_aim.is_zero_approx():
+			aim_direction = stick_aim.normalized()
+			_aim_pad()
+	else:
+		for action in movement_keys:
+			var binding: Array = App.ControlSettings.AXES[App.controls.values.bindings[action][1]]
+			if axis == binding[0]:
+				stick_movement[action] = maxf(0.0, (event.axis_value * binding[1] - threshold) / (1.0 - threshold))
+	return true
+
+func _aim_pad() -> void:
+	var reach := float(App.exploration_service.current_weapon().range_meters) * float(settings.pixels_per_meter)
+	mouse_position = player_position + aim_direction * reach
+
+func _layout_hud() -> void:
+	var area := get_viewport_rect().size
+	var field := Vector2(map_config.width, map_config.height)
+	# Fit world coordinates between HUD bands without changing game distances.
+	var top := 68.0
+	var bottom := area.y - 74.0
+	var factor := minf(area.x / field.x, (bottom - top) / (field.y - 70.0))
+	scale = Vector2.ONE * factor
+	position = Vector2((area.x - field.x * factor) * 0.5, top - 70.0 * factor)
+	hud_top.size = Vector2(area.x, top)
+	extraction_button.position = Vector2(area.x - 110, 14)
+	pause_button.position = Vector2(area.x - 210, 14)
+	interaction_label.position = Vector2(16, bottom + 3)
+	result_label.position = Vector2(16, area.y - 32)
+	for label in [interaction_label, result_label]:
+		label.size = Vector2(area.x - 32, 29)
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	objective_label.size.x = area.x - 240
+	if intel:
+		intel.size = Vector2(area.x - 530, 30)
+		intel.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if not App.using_pad:
+		mouse_position = get_local_mouse_position()
 
 func _build_ui() -> void:
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
-	var top := ColorRect.new()
-	top.color = Color(0.03, 0.04, 0.045, 0.92)
-	top.position = Vector2(0, 0)
-	top.size = Vector2(960, 62)
-	canvas.add_child(top)
+	hud_top = ColorRect.new()
+	hud_top.color = Color(0.03, 0.04, 0.045, 0.92)
+	canvas.add_child(hud_top)
 	status_label = Label.new()
-	status_label.position = Vector2(20, 12)
+	status_label.position = Vector2(20, 4)
 	status_label.text = "旧货场  /  探索中"
 	status_label.add_theme_font_size_override("font_size", 22)
 	canvas.add_child(status_label)
@@ -100,29 +224,26 @@ func _build_ui() -> void:
 	objective_label.text = App.data_registry.label("objective")
 	canvas.add_child(objective_label)
 	if not scout_hint.is_empty():
-		var intel := Label.new()
-		intel.position = Vector2(370, 24)
+		intel = Label.new()
+		intel.position = Vector2(306, 4)
 		intel.text = scout_hint
 		intel.modulate = Color("87e2ca")
 		canvas.add_child(intel)
 	interaction_label = Label.new()
-	interaction_label.position = Vector2(20, 550)
 	interaction_label.add_theme_font_size_override("font_size", 16)
 	canvas.add_child(interaction_label)
 	result_label = Label.new()
-	result_label.position = Vector2(20, 583)
 	result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	result_label.size = Vector2(910, 32)
 	canvas.add_child(result_label)
 	extraction_button = Button.new()
 	extraction_button.text = "撤离"
-	extraction_button.position = Vector2(850, 12)
+	extraction_button.focus_mode = Control.FOCUS_NONE
 	extraction_button.size = Vector2(90, 38)
 	extraction_button.pressed.connect(_try_extract)
 	canvas.add_child(extraction_button)
 	pause_button = Button.new()
 	pause_button.text = "暂停"
-	pause_button.position = Vector2(750, 12)
+	pause_button.focus_mode = Control.FOCUS_NONE
 	pause_button.size = Vector2(90, 38)
 	pause_button.pressed.connect($Pause.open_pause)
 	canvas.add_child(pause_button)
@@ -193,7 +314,7 @@ func _update_shots(delta: float) -> void:
 		else:
 			result_label.text = App.data_registry.label("hit") % hit.damage
 	var pointer := get_global_transform_with_canvas() * mouse_position
-	if trigger_held and not extraction_button.get_global_rect().has_point(pointer):
+	if trigger_held and (App.using_pad or not _on_hud(pointer)):
 		_try_fire()
 
 func _draw_shots() -> void:
@@ -214,7 +335,7 @@ func _draw_shots() -> void:
 		draw_dashed_line(player_position + direction * 24.0, guide, Color("f5df9555"), 1.5, 6.0)
 	draw_line(player_position, player_position + direction * 23.0, Color("483b2a"), 7.0)
 	draw_line(player_position, player_position + direction * 23.0, Color("e8d3a8"), 3.0)
-	if flash_time > 0.0:
+	if flash_time > 0.0 and not App.controls.values.reduce_flash:
 		var muzzle := player_position + flash_direction * 25.0
 		draw_circle(muzzle, 12.0, Color("ffa52788"))
 		draw_circle(muzzle, 6.0, Color("fff7c4"))
@@ -235,20 +356,11 @@ func _draw_shots() -> void:
 func _try_interact() -> void:
 	if not App.exploration_service.is_active():
 		return
-	var closest_id := ""
-	var closest_distance := float(settings.interaction_radius)
-	for container in containers:
-		var container_id: String = container.get("id", "")
-		if App.exploration_service.get_exploration_state().get("cleared_containers", []).has(container_id):
-			continue
-		var distance := player_position.distance_to(_vector_from_dict(container.get("position", {})))
-		if distance <= closest_distance:
-			closest_distance = distance
-			closest_id = container_id
-	if closest_id.is_empty():
+	var target: Dictionary = App.exploration_service.nearby_container(player_position)
+	if target.is_empty():
 		result_label.text = "附近没有可搜刮容器"
 		return
-	var result: Dictionary = App.exploration_service.search_container(closest_id)
+	var result: Dictionary = App.exploration_service.search_container(target.id)
 	if result.ok:
 		App.sounds.play("loot")
 		result_label.text = App.data_registry.label("found") % App.data_registry.describe_resources(result.rewards)
@@ -283,6 +395,7 @@ func _return_error(message: String, retry_save: bool) -> void:
 	interaction_label.text = "请重试保存，退出会丢失未保存的进度。" if retry_save else "重试只切换场景，物资已入库。"
 	result_label.text = message
 	extraction_button.text = "重试保存" if retry_save else "重试回车"
+	extraction_button.focus_mode = Control.FOCUS_ALL
 	extraction_button.grab_focus()
 
 func _retry_return() -> void:
@@ -313,20 +426,22 @@ func _update_interaction_hint() -> void:
 	var next: String = text.label("objective")
 	if run.objective_item_obtained:
 		next = text.label("return") % (distance / float(settings.pixels_per_meter))
-		if App.exploration_service.needs_parts() and not run.cleared_containers.has("shelf_crate"):
-			next = text.label("missing_parts")
-		elif distance <= map_config.extraction.radius:
-			next = text.label("extract")
+		var gap: int = App.exploration_service.missing_parts()
+		if distance <= map_config.extraction.radius:
+			next = App.hint("extract")
+		elif gap > 0:
+			var source: String = App.exploration_service.parts_source()
+			next = text.label("no_parts_here") if source.is_empty() else text.label("missing_parts").format({"count": gap, "box": source})
 	objective_label.text = next
-	interaction_label.text = text.label("controls")
-	for box in containers:
-		if box.id not in run.cleared_containers and player_position.distance_to(_vector_from_dict(box.position)) <= settings.interaction_radius:
-			var rewards: Dictionary = box.rewards.duplicate()
-			if run.objective_item_obtained:
-				rewards.erase(map_config.objective_resource_id)
-			interaction_label.text = (text.label("search") % box.display_name) + "    " + text.describe_resources(rewards)
+	interaction_label.text = App.hint("controls")
+	var box: Dictionary = App.exploration_service.nearby_container(player_position)
+	if not box.is_empty():
+		var rewards: Dictionary = box.rewards.duplicate()
+		if run.objective_item_obtained:
+			rewards.erase(map_config.objective_resource_id)
+		interaction_label.text = (App.hint("search") % box.display_name) + "    " + text.describe_resources(rewards)
 	if under_attack:
-		interaction_label.text += "    /    " + text.label("danger")
+		interaction_label.text = text.label("danger") + "    /    " + interaction_label.text
 
 func _player_speed() -> float:
 	var companion_id := String(App.game_state.get("active_companions", ["engineer_mai"])[0])

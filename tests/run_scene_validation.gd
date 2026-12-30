@@ -36,10 +36,13 @@ func _run() -> void:
         return
     var saves := TestSave.new(App.data_registry, "user://m6_scene_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()])
     App.save_service = saves
+    App.controls = App.ControlSettings.new(App.data_registry.get_document("input_actions"), saves.path + ".settings")
+    App.apply_controls()
     App.sounds.triggered.connect(func(id: String): heard.append(id))
     scene_tree.change_scene_to_file("res://scenes/Title.tscn")
     await scene_tree.process_frame
     await scene_tree.process_frame
+    await _settings_checks(saves)
     await _title_checks(saves)
     # Play the full route from the original M5 starting state.
     var initial := FileAccess.open(saves.path, FileAccess.WRITE)
@@ -51,6 +54,7 @@ func _run() -> void:
     await _press("继续游戏")
     var main_scene: Node = scene_tree.current_scene
     _check(main_scene != null, "Main 场景没有加载")
+    _check(scene_tree.root.gui_get_focus_owner() != null, "列车页缺少初始操作焦点")
     _check(_find_button(main_scene, "拆解台") == null, "新游戏不应提前显示拆解台")
     _check(main_scene.guidance_label.text == App.data_registry.label("prepare"), "出发引导缺失")
     await _train_checks(main_scene, saves)
@@ -74,6 +78,7 @@ func _run() -> void:
             _check(not App.debug_command("debug_reload").ok, "禁用重载仍可操作")
         await _press("铁路图")
         await _press("前往旧货场")
+        await _press("跳过对白")
         await _press("确认发车")
         await _wait_for_arrival()
         await _press("寻找替代零件")
@@ -148,6 +153,9 @@ func _run() -> void:
     await scene_tree.process_frame
     await scene_tree.process_frame
     _check(App.game_state.inventory.credit == 380 and App.game_state.inventory.scrap == 13 and App.game_state.inventory.mechanical_part == 5, "重复确认扣料或装台资源错误")
+    _check(quote_scene.conversation.visible and quote_scene.conversation.view.speaker == "lin_lan", "首次装台未触发林岚对白")
+    await _press("读完")
+    _check(not App.dialogue.entries().bench_installed.skipped and App.game_state.inventory.credit == 380, "对白完成触发了额外扣款")
     await _click_train(quote_scene.profile, quote_scene.profile.slot_rect(0).get_center())
     _check(quote_scene.preview.removing and quote_scene.preview.module_id == "disassembly_bench", "安装后挂点未切换为拆除预览")
     await _press("取消预览")
@@ -191,6 +199,7 @@ func _run() -> void:
     await _press("新游戏")
     await _press("确认覆盖并开始")
     await _press("前往旧货场")
+    await _press("读完")
     await _press("确认发车")
     _check(saves.load_state().state.pending_travel.fuel_cost == 5, "演出前未保存行程")
     await _press("暂停")
@@ -249,6 +258,101 @@ func _escape() -> void:
     _key(KEY_ESCAPE)
     _key(KEY_ESCAPE, false)
     await scene_tree.process_frame
+
+func _pad(button: JoyButton, down: bool) -> void:
+    var event := InputEventJoypadButton.new()
+    event.button_index = button
+    event.pressed = down
+    scene_tree.root.push_input(event, true)
+
+func _axis(axis: JoyAxis, strength: float) -> void:
+    var event := InputEventJoypadMotion.new()
+    event.axis = axis
+    event.axis_value = strength
+    scene_tree.root.push_input(event, true)
+
+func _settings_checks(saves: TestSave) -> void:
+    _pad(JOY_BUTTON_DPAD_DOWN, true)
+    _pad(JOY_BUTTON_DPAD_DOWN, false)
+    await scene_tree.process_frame
+    _check(scene_tree.root.gui_get_focus_owner() == _find_button(scene_tree.current_scene, "设置"), "手柄十字键无法定位设置")
+    _pad(JOY_BUTTON_A, true)
+    await scene_tree.process_frame
+    _pad(JOY_BUTTON_A, false)
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    var title = scene_tree.current_scene
+    var panel = title.preferences
+    _check(panel != null, "手柄 A 未能打开设置")
+    if panel == null:
+        await _press("设置")
+        panel = title.preferences
+    _check(panel.get_global_rect().end.y <= title.get_viewport().get_visible_rect().end.y, "设置页越界")
+    panel.buttons.interact_0.pressed.emit()
+    _key(KEY_R)
+    _key(KEY_R, false)
+    _check(panel.conflict == "R", "互动与撤离冲突未提示")
+    await _press("取消交换")
+    _check(panel.draft.bindings.interact[0] == "F", "取消交换改变了互动键")
+    panel.buttons.interact_0.pressed.emit()
+    _key(KEY_R)
+    _key(KEY_R, false)
+    await _press("交换按键")
+    _check(panel.draft.bindings.extract[0] == "F" and panel.draft.bindings.interact[0] == "R", "未双向交换")
+    await _press("取消更改")
+    _check(App.controls.values.bindings.interact[0] == "F" and not FileAccess.file_exists(App.controls.path), "取消设置仍应用或写盘")
+    await _press("设置")
+    panel = title.preferences
+    panel.buttons.interact_0.pressed.emit()
+    _key(KEY_G)
+    _key(KEY_G, false)
+    panel.buttons.interact_1.pressed.emit()
+    _pad(JOY_BUTTON_X, true)
+    _pad(JOY_BUTTON_X, false)
+    panel.fields.find_child("master", true, false).value = 0
+    await _press("应用并保存")
+    var restored := App.ControlSettings.new(App.controls.config, App.controls.path)
+    restored.load_local()
+    _check(restored.values.bindings.interact == ["G", "JOY_BUTTON_X"] and restored.values.master == 0, "本地设置未持久化")
+    _check(App.hint("enter").contains("X") and App.sounds.players.shot.volume_db < -80, "手柄提示或静音未应用")
+    _key(KEY_G)
+    _key(KEY_G, false)
+    _check(App.hint("enter").contains("G") and not FileAccess.file_exists(saves.path), "切回键盘后提示错误或污染游戏存档")
+    _check(App.ControlSettings.binding_event("G").is_action("interact") and not App.ControlSettings.binding_event("F").is_action("interact"), "InputMap 未替换旧键")
+    await _press("设置")
+    await _press("恢复默认")
+    await _press("应用并保存")
+    _check(App.controls.values == App.controls.defaults(), "恢复默认未生效")
+    await _display_checks(title)
+
+func _display_checks(title) -> void:
+    var disk := FileAccess.get_file_as_string(App.controls.path)
+    await _press("设置")
+    var panel = title.preferences
+    panel.mode_button.select(1)
+    panel.mode_button.item_selected.emit(1)
+    panel.fields.find_child("ui_scale", true, false).value = 130
+    await _press("应用并保存")
+    _check(App.display.current_mode == "borderless" and App.display.remaining > 0 and App.display.remaining <= 15, "无边框预览或倒计时失败")
+    _check(is_equal_approx(scene_tree.root.content_scale_factor, 1.3) and FileAccess.get_file_as_string(App.controls.path) == disk, "预览未应用或提前写盘")
+    App.display.deadline_ms = Time.get_ticks_msec()
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    _check(App.display.current_mode == "windowed" and App.display.remaining == 0 and is_equal_approx(scene_tree.root.content_scale_factor, 1.0), "超时未恢复窗口和缩放")
+    panel.mode_button.item_selected.emit(2)
+    await _press("应用并保存")
+    await _escape()
+    _check(App.display.current_mode == "windowed" and FileAccess.get_file_as_string(App.controls.path) == disk, "取消全屏仍改动设置")
+    panel.fields.find_child("ui_scale", true, false).value = 130
+    await _press("应用并保存")
+    await _press("保留显示并保存")
+    _check(App.controls.values.ui_scale == 130 and App.display.remaining == 0, "显示确认未生效")
+    await _press("设置")
+    panel = title.preferences
+    _check(panel.get_global_rect().end.y <= title.get_viewport().get_visible_rect().end.y, "130% 设置越界")
+    await _press("恢复默认")
+    await _press("应用并保存")
+    await _press("保留显示并保存")
 
 func _title_checks(saves: TestSave) -> void:
     _check(App.game_state.is_empty() and _find_button(scene_tree.current_scene, "继续游戏").disabled, "空档自动进入或继续可用")
@@ -411,10 +515,13 @@ func _departure_checks(main, saves: TestSave) -> void:
     var original := scene_tree.root.size
     for viewport in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1080)]:
         scene_tree.root.size = viewport
-        for frame in 4:
-            await scene_tree.process_frame
-        for stop in main.rail_map.stops.values():
-            _check(main.rail_map.get_global_rect().encloses(stop.get_global_rect()), "站点超出铁路图 " + str(viewport))
+        for percent in [90, 100, 130]:
+            scene_tree.root.content_scale_factor = percent / 100.0
+            for frame in 4:
+                await scene_tree.process_frame
+            for stop in main.rail_map.stops.values():
+                _check(main.rail_map.get_global_rect().encloses(stop.get_global_rect()), "站点超出铁路图 " + str(viewport))
+    scene_tree.root.content_scale_factor = 1.0
     scene_tree.root.size = original
     for frame in 4:
         await scene_tree.process_frame
@@ -428,11 +535,18 @@ func _departure_checks(main, saves: TestSave) -> void:
         if stop == "red_relay":
             _check(_find_button(main, "前往红沙") == null, "跨站发车")
     await _press("前往旧货场")
+    _check(main.conversation.visible and main.conversation.view.radio and main.conversation.view.speaker == "scout_ren", "未同行的任没有通过无线电提示")
+    await _escape()
+    _check(not main.conversation.visible and not scene_tree.paused and App.dialogue.entries().yard_route.skipped, "跳过选线对白穿透界面")
+    _check(before.inventory == App.game_state.inventory and before.train == App.game_state.train and before.travel_counter == App.game_state.travel_counter, "选线对白改变业务进度")
+    before = App.game_state.duplicate(true)
+    file = FileAccess.get_file_as_string(saves.path)
     _check(main.route_quote.fuel_cost == 5 and main.route_quote.options.size() == 4, "发车报价或事件选项缺失")
     await _escape()
     _check(main.page == "route" and main.destination == "old_yard" and main.route_quote.is_empty(), "取消发车丢失选线")
     _check(before == App.game_state and FileAccess.get_file_as_string(saves.path) == file, "取消发车消耗或改档")
     await _press("前往旧货场")
+    _check(not main.conversation.visible, "再次选线重复播放任的提示")
     var confirm := _find_button(main, "确认发车")
     saves.fail_write = true
     confirm.pressed.emit()
@@ -486,6 +600,8 @@ func _refit_checks(main, saves: TestSave) -> void:
     await scene_tree.process_frame
     await scene_tree.process_frame
     _check(App.game_state.inventory.credit == 360 and main.profile.cars[1].installed_modules == ["disassembly_bench"], "重装失败或报价不符")
+    if main.conversation.visible:
+        await _press("读完")
     _check(saves.load_state().state == JSON.parse_string(JSON.stringify(App.game_state)) and App.game_state.inventory.mechanical_part == 3, "重装存档或耗材不符")
     await _press("读取")
     _check(main.profile.focused == -1 and main.preview.is_empty() and not _find_button(main, "前往红沙").disabled, "重装后读档未恢复路线")
@@ -510,16 +626,35 @@ func _drag_train(profile: Control, start: Vector2, delta: Vector2) -> void:
 
 func _train_checks(main, saves: TestSave) -> void:
     var profile = main.profile
+    await _press("2  工坊车厢")
+    _check(main.conversation.visible and main.conversation.view.speaker == "engineer_mai", "首次查看工坊缺少麦的对白")
+    await _press("跳过对白")
+    _check(App.dialogue.entries().workshop_visit.skipped and saves.load_state().state.dialogue_log.entries.workshop_visit.skipped, "跳过工坊对白没有保存")
+    await _press("读取")
+    await _press("2  工坊车厢")
+    _check(not main.conversation.visible, "读档后重播已跳过对白")
+    await _escape()
+    await _press("任务")
+    await _press("查看通讯记录")
+    var journal_disk := FileAccess.get_file_as_string(saves.path)
+    await _press("麦（已跳过）")
+    _check(main.conversation.visible and main.conversation.view.replay, "日志未回看跳过的对白")
+    await _press("返回记录")
+    _check(FileAccess.get_file_as_string(saves.path) == journal_disk, "日志回看重复写档")
+    await _press("返回任务日志")
+    await _escape()
     var before: Dictionary = App.game_state.duplicate(true)
     var disk := FileAccess.get_file_as_string(saves.path)
     var window := scene_tree.root
     var original := window.size
-    for viewport in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1080)]:
+    for sample in [[1280,720,90], [1280,720,130], [1920,1080,90], [1920,1080,130], [2560,1080,90], [2560,1080,130]]:
+        var viewport := Vector2i(sample[0], sample[1])
         window.size = viewport
+        window.content_scale_factor = sample[2] / 100.0
         for frame in 4:
             await scene_tree.process_frame
         var rect := Rect2(Vector2.ZERO, profile.size)
-        print("Train layout ", window.size, " stage ", profile.size, " pan ", profile.max_scroll())
+        print("Train layout ", window.size, " scale ", sample[2], " stage ", profile.size, " pan ", profile.max_scroll())
         _check(main.side_scroll.get_global_rect().end.x <= main.size.x and main.navigation.get_global_rect().end.y <= main.size.y, "面板越界 " + str(viewport))
         _check(profile.max_scroll() > 0 and rect.has_point(profile.car_rect(1).get_center()), "工坊或横向拖动不可用")
         _check(rect.encloses(profile.cab_rect()) and profile.car_rect(1).end.x < profile.car_rect(0).position.x and profile.car_rect(0).end.x < profile.cab_rect().position.x, "列车应从左至右排列工坊、货运、车头")
@@ -554,6 +689,7 @@ func _train_checks(main, saves: TestSave) -> void:
         await _drag_train(profile, profile.car_rect(0).get_center(), Vector2.LEFT * profile.size.x * 0.5)
         _check(profile.focused == -1 and is_zero_approx(profile.scroll), "向左拖动越界")
     window.size = original
+    window.content_scale_factor = 1.0
     for frame in 4:
         await scene_tree.process_frame
     var start: Vector2 = profile.global_position + profile.car_rect(1).get_center()
@@ -693,7 +829,7 @@ func _pause_checks(saves: TestSave) -> void:
     var enemy: Dictionary = level.enemies[0]
     level.player_position = Vector2(enemy.position.x, enemy.position.y) + Vector2.LEFT * 60
     _key(KEY_D)
-    _left_click_event(level.player_position + Vector2.DOWN * 100, true)
+    _left_click_event(level.to_global(level.player_position + Vector2.DOWN * 100), true)
     _check(level.trigger_held and level.movement_keys.move_right > 0, "未开始持续射击和移动")
     var frozen: Dictionary = App.game_state.duplicate(true)
     var position: Vector2 = level.player_position
@@ -710,18 +846,121 @@ func _pause_checks(saves: TestSave) -> void:
     _key(KEY_D, true, true)
     await scene_tree.process_frame
     _check(not scene_tree.paused and not level.trigger_held and level.player_position == position and App.game_state.inventory.ammo == frozen.inventory.ammo, "恢复后漏射或移动")
-    _left_click_event(position, false)
+    _left_click_event(level.to_global(position), false)
     _key(KEY_D, false)
     _key(KEY_D)
     await scene_tree.process_frame
     _check(level.player_position.x > position.x, "重新按下移动无效")
     _key(KEY_D, false)
+    await _controller_checks(level)
     scene_tree.root.focus_exited.emit()
     _check(scene_tree.paused, "失焦未暂停")
     await _press("返回标题")
     await _press("确认返回标题")
     await _press("继续游戏")
     _check(not scene_tree.paused and App.game_state == before and not App.exploration_service.is_active(), "未结算退出污染整备档")
+
+func _controller_checks(level) -> void:
+    var run: Dictionary = App.game_state.exploration
+    var box := App.exploration_service.get_container("repair_locked") as Dictionary
+    level.player_position = Vector2(box.position.x, box.position.y)
+    _axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+    _pad(JOY_BUTTON_A, true)
+    _pad(JOY_BUTTON_A, false)
+    _pad(JOY_BUTTON_B, true)
+    _pad(JOY_BUTTON_B, false)
+    _axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+    _check(not scene_tree.paused and not run.objective_item_obtained, "LT+A/B 误开箱或暂停")
+    _key(KEY_4)
+    _key(KEY_4, false)
+    _check(level.result_label.text.contains("停火"), "键盘指令未分发")
+    await _escape()
+    await _press("设置")
+    var prefs = level.get_node("Pause").preferences
+    if "--wall-clock-display" in OS.get_cmdline_user_args():
+        await _display_timeout_while_paused(prefs, level)
+    prefs.buttons.interact_0.pressed.emit()
+    _key(KEY_G)
+    _key(KEY_G, false)
+    await _press("应用并保存")
+    _check(scene_tree.paused, "保存设置直接恢复战斗")
+    await _escape()
+    _key(KEY_F)
+    _key(KEY_F, false)
+    await scene_tree.process_frame
+    _check(not run.objective_item_obtained and level.interaction_label.text.contains("G"), "旧互动键未清除或提示仍为旧键")
+    var crate: Dictionary = App.exploration_service.get_container("entrance_crate")
+    level.player_position = Vector2(crate.position.x, crate.position.y)
+    _key(KEY_G)
+    _key(KEY_G, false)
+    _check(run.cleared_containers.has("entrance_crate"), "改键后 G 未实际搜刮")
+    level.player_position = Vector2(box.position.x, box.position.y)
+    _pad(JOY_BUTTON_A, true)
+    _pad(JOY_BUTTON_A, false)
+    _check(run.objective_item_obtained, "手柄 A 未开箱")
+    level.player_position = Vector2(level.map_config.extraction.x, level.map_config.extraction.y)
+    _axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+    _pad(JOY_BUTTON_Y, true)
+    _axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+    _pad(JOY_BUTTON_Y, true)
+    _pad(JOY_BUTTON_Y, false)
+    _check(App.exploration_service.is_active() and level.result_label.text.contains("停火"), "LT+Y 穿透导致误撤离")
+    var pos: Vector2 = level.player_position
+    _axis(JOY_AXIS_LEFT_X, 0.1)
+    await scene_tree.process_frame
+    _check(level.player_position == pos, "死区内角色漂移")
+    _axis(JOY_AXIS_LEFT_X, 0.9)
+    _axis(JOY_AXIS_RIGHT_Y, 0.9)
+    await scene_tree.process_frame
+    _check(level.player_position.x > pos.x and level.mouse_position.y > level.player_position.y, "双摇杆移动瞄准失败")
+    for i in 100:
+        if run.fire_cooldown <= 0:
+            break
+        await scene_tree.process_frame
+    var ammo: int = App.game_state.inventory.ammo
+    _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+    _check(level.trigger_held and App.game_state.inventory.ammo == ammo - 1, "RT 未开火")
+    await _escape()
+    await _press("设置")
+    await _press("恢复默认")
+    await _press("应用并保存")
+    await _press("设置")
+    _pad(JOY_BUTTON_Y, true)
+    _pad(JOY_BUTTON_Y, false)
+    _check(scene_tree.paused and App.exploration_service.is_active(), "设置页误撤离")
+    _pad(JOY_BUTTON_B, true)
+    _pad(JOY_BUTTON_B, false)
+    await scene_tree.process_frame
+    _check(scene_tree.paused and level.get_node("Pause").preferences == null, "设置返回穿透暂停")
+    await _escape()
+    _axis(JOY_AXIS_TRIGGER_RIGHT, 0.92)
+    _axis(JOY_AXIS_LEFT_X, 0.8)
+    _check(not level.trigger_held and level.stick_movement.move_right == 0.0, "恢复后摇杆或扳机未要求回中")
+    _axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+    _axis(JOY_AXIS_LEFT_X, 0.0)
+    _axis(JOY_AXIS_RIGHT_Y, 0.0)
+    _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+    _check(level.trigger_held, "扳机复位后未重新开火")
+    _axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+    _check(not level.trigger_held, "松开 RT 仍持续开火")
+
+func _display_timeout_while_paused(panel, level) -> void:
+    var before: Dictionary = App.game_state.duplicate(true)
+    var old_scale := scene_tree.root.content_scale_factor
+    var old_mode: String = App.display.current_mode
+    var start_pos: Vector2 = level.player_position
+    panel.mode_button.item_selected.emit(1)
+    panel.fields.find_child("ui_scale", true, false).value = 130
+    var started := Time.get_ticks_msec()
+    await _press("应用并保存")
+    _check(scene_tree.paused and App.display.remaining > 0 and App.display.current_mode == "borderless", "暂停菜单未进入显示预览")
+    while App.display.remaining > 0 and Time.get_ticks_msec() - started < 17000:
+        await scene_tree.process_frame
+    var elapsed := Time.get_ticks_msec() - started
+    _check(elapsed >= 15000 and elapsed < 17000 and App.display.remaining == 0, "暂停中显示回退时间异常")
+    _check(App.display.current_mode == old_mode and is_equal_approx(scene_tree.root.content_scale_factor, old_scale), "暂停中显示未还原")
+    _check(scene_tree.paused and App.game_state == before and level.player_position == start_pos, "确认期间战场继续运行")
+    print("Paused display rollback elapsed ms: ", elapsed)
 
 func _press(caption: String) -> void:
     var button := _find_button(scene_tree.current_scene, caption)
@@ -762,11 +1001,31 @@ func _shooting_checks(level, raider: Dictionary) -> void:
     var ammo: int = App.inventory_service.get_amount("ammo")
     var health: int = raider.health
     var target := Vector2(raider.position.x, raider.position.y)
+    var window := scene_tree.root
+    var original := window.size
+    for size in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1080)]:
+        window.size = size
+        for percent in [90, 130]:
+            window.content_scale_factor = percent / 100.0
+            for frame in 4:
+                await scene_tree.process_frame
+            var bounds := window.get_visible_rect()
+            for item in [level.interaction_label, level.result_label, level.pause_button, level.extraction_button]:
+                _check(bounds.encloses(item.get_global_rect()), "探索 HUD 越界 " + str(size) + " / " + str(percent))
+            var pointer := InputEventMouseMotion.new()
+            pointer.position = level.to_global(target)
+            scene_tree.root.push_input(pointer, true)
+            _check(level.mouse_position.is_equal_approx(target), "缩放后瞄准偏移")
+            _check(bounds.has_point(level.to_global(Vector2(level.map_config.width - 1, level.map_config.height - 1))), "探索区域超出视口")
+    window.size = original
+    window.content_scale_factor = 1.0
+    for frame in 4:
+        await scene_tree.process_frame
     var run: Dictionary = App.game_state.exploration
     # Press and release before a process frame. No direct calls to the firing method.
-    _left_click_event(target, true)
+    _left_click_event(level.to_global(target), true)
     _check(level.flash_time > 0.0, "缺少枪口反馈")
-    _left_click_event(target, false)
+    _left_click_event(level.to_global(target), false)
     await scene_tree.process_frame
     _check(App.inventory_service.get_amount("ammo") == ammo - 1, "左键点射未扣一发弹药")
     _check(raider.health == health and run.get("projectiles", []).size() == 1, "缺少飞行子弹，或开枪瞬间已扣血")
@@ -775,17 +1034,17 @@ func _shooting_checks(level, raider: Dictionary) -> void:
     var bullet: Dictionary = run.projectiles[0]
     var first: Vector2 = bullet.position
     var motion := InputEventMouseMotion.new()
-    motion.position = level.player_position + Vector2.DOWN * 150
+    motion.position = level.to_global(level.player_position + Vector2.DOWN * 150)
     scene_tree.root.push_input(motion, true)
     await scene_tree.process_frame
-    _check(bullet.direction == Vector2.RIGHT and level.mouse_position.is_equal_approx(motion.position), "移动准星改变了在途弹道")
+    _check(bullet.direction.is_equal_approx(Vector2.RIGHT) and level.to_global(level.mouse_position).is_equal_approx(motion.position), "移动准星改变了在途弹道")
     _check(bullet.position.x > first.x and is_equal_approx(bullet.position.y, target.y), "子弹没有向鼠标飞行")
     for frame in 120:
         if run.projectiles.is_empty():
             break
         await scene_tree.process_frame
     _check(run.projectiles.is_empty() and raider.health == health - 12 and not level.impacts.is_empty(), "命中或弹道清理错误")
-    var away: Vector2 = level.player_position + Vector2.DOWN * 150
+    var away: Vector2 = level.to_global(level.player_position + Vector2.DOWN * 150)
     _left_click_event(away, true)
     for frame in 90:
         if run.projectiles.size() == 2:

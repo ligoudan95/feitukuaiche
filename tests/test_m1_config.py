@@ -17,6 +17,37 @@ def test_m1_config_files_are_parseable():
         assert read_csv(name)
     assert read_json("initial_state.json")["version"] == 2
 
+def test_m6_control_bindings_and_hints():
+    config = read_json("input_actions.json")
+    assert config["version"] == 3
+    actions = config["actions"]
+    assert actions["pause"] == ["ESCAPE", "JOY_BUTTON_START"]
+    assert actions["command_modifier"] == ["JOY_AXIS_TRIGGER_LEFT"]
+    assert actions["fire"][1] == "JOY_AXIS_TRIGGER_RIGHT"
+    assert 0 <= config["defaults"]["deadzone"] <= config["limits"]["max_deadzone"] < 100
+    tokens = [token for pair in actions.values() for token in pair]
+    assert len(set(tokens)) == len(tokens)
+    orders = config["commands"]
+    assert {pair[1] for pair in orders.values()} == {f"JOY_BUTTON_{name}" for name in "ABXY"}
+    assert all(pair[0] not in tokens for pair in orders.values())
+    labels = read_json("feedback.json")["text"]
+    assert "{interact}" in labels["search"] and "{interact}" in labels["enter"]
+    assert "{extract}" in labels["extract"]
+    assert all("{" + key + "}" in labels["controls"] for key in ("move", "aim", "fire", "interact", "extract"))
+
+def test_m6_display_and_dialogue():
+    inputs = read_json("input_actions.json")
+    limits = inputs["limits"]
+    assert limits["min_scale"] == 90 and limits["max_scale"] == 130
+    assert limits["confirm_seconds"] == 15
+    assert limits["min_subtitle"] <= inputs["defaults"]["subtitle_size"] <= limits["max_subtitle"]
+    feedback = read_json("feedback.json")
+    assert feedback["version"] == 2
+    actors = {row["id"] for row in read_csv("companions.csv")} | {feedback["protagonist"]["id"]}
+    assert set(feedback["dialogue"]) == {"workshop_visit", "yard_route", "bench_installed"}
+    for record in feedback["dialogue"].values():
+        assert record["speaker"] in actors and record["line"].strip()
+
 def test_m1_ids_are_unique_and_initial_state_references_exist():
     resources = read_csv("resources.csv")
     cars = read_csv("train_car_types.csv")

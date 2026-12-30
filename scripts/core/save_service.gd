@@ -118,6 +118,8 @@ func _read(source: String) -> Dictionary:
     return loaded if valid_state(loaded) else {}
 
 func valid_state(loaded: Dictionary) -> bool:
+    if loaded.has("dialogue_log") and not preload("res://scripts/core/dialogue_service.gd").valid_log(loaded.dialogue_log, registry.get_document("feedback").dialogue):
+        return false
     if not registry.party_error(loaded.get("active_companions")).is_empty() or not _valid_progress(loaded):
         return false
     if not loaded.get("inventory") is Dictionary or not loaded.get("train") is Dictionary:

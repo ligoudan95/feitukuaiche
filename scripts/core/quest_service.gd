@@ -91,6 +91,38 @@ func relay_status() -> Dictionary:
     result.unlocked = state.unlocked_nodes.has("red_relay")
     return result
 
+func guidance() -> String:
+    var step := next_step()
+    if step == "event":
+        return registry.label(step)
+    if state.get("last_exploration_result", {}).get("report", {}).get("unread", false):
+        return registry.label("unread")
+    if step in ["prepare", "travel"] or (step == "need_engineer" and travel.get_current_node_id() == "ash_station"):
+        var route: Dictionary = travel.preview_route("red_relay" if step == "travel" else "old_yard")
+        if route.ok and not route.can_afford_fuel:
+            return registry.label("fuel_gap").format({"station": route.display_name, "count": route.fuel_cost - route.current_fuel})
+    if step == "install":
+        var module: String = registry.get_row("maps", "red_relay").required_module_id
+        var costs: Dictionary = travel.train.get_module_cost(module)
+        var shortfall := {}
+        for id in costs:
+            var gap: int = costs[id] - inventory.get_amount(id)
+            if gap > 0:
+                shortfall[id] = gap
+        if not shortfall.is_empty():
+            return registry.label("refit_gap").format({"items": registry.describe_resources(shortfall)})
+        if state.unlocked_nodes.has("red_relay"):
+            return registry.label("reinstall")
+    if step == "parts":
+        for goal in get_quest_status("quest_departure").objectives:
+            if goal.target_id != "mechanical_part" or goal.current >= goal.required:
+                continue
+            var yard: Dictionary = registry.get_document("explorations").maps.old_yard
+            for box in yard.containers:
+                if box.rewards.get(goal.target_id, 0) > 0 and box.requires_companion_id.is_empty():
+                    return registry.label("parts_gap").format({"box": box.display_name, "count": goal.required - goal.current})
+    return registry.label(step)
+
 func next_step() -> String:
     if not state.pending_travel.is_empty():
         return "event"

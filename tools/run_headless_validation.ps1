@@ -34,6 +34,13 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $slot = "run_" + [Guid]::NewGuid().ToString("N")
+foreach ($phase in @("write", "read")) {
+    $settings = (& $GodotPath --headless --path (Get-Location).Path --quit-after 100 --script res://tests/run_settings_resume.gd -- $phase $slot 2>&1 | Out-String)
+    Write-Output $settings
+    if ($LASTEXITCODE -ne 0 -or $settings -notmatch "Settings passed: $phase" -or $settings -match "ERROR:") {
+        throw "W04 设置持久化验证失败 $phase"
+    }
+}
 foreach ($phase in @("departure", "extraction", "yard", "relay", "finished")) {
     $resume = (& $GodotPath --headless --path (Get-Location).Path --quit-after 100 --script res://tests/run_m5_resume.gd -- $phase $slot 2>&1 | Out-String)
     Write-Output $resume
@@ -42,7 +49,7 @@ foreach ($phase in @("departure", "extraction", "yard", "relay", "finished")) {
     }
 }
 
-$sceneOutput = (& $GodotPath --headless --path (Get-Location).Path --quit-after 1200 --scene res://tests/SceneValidation.tscn 2>&1 | Out-String)
+$sceneOutput = (& $GodotPath --headless --path (Get-Location).Path --quit-after 1800 --scene res://tests/SceneValidation.tscn 2>&1 | Out-String)
 Write-Output $sceneOutput
 if ($LASTEXITCODE -ne 0 -or $sceneOutput -notmatch "Headless scene validation passed") {
     throw "第二层场景交互测试失败"
