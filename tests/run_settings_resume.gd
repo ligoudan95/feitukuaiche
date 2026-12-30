@@ -19,7 +19,7 @@ func _init() -> void:
         draft.mode = "borderless"
         draft.ui_scale = 120
         draft.subtitle_size = 24
-        ok = prefs.rebind(draft, "interact", 0, "G").ok and prefs.rebind(draft, "extract", 1, "JOY_BUTTON_X").ok
+        ok = prefs.rebind(draft, "interact", 0, "G").ok and prefs.rebind(draft, "extract", 1, "JOY_BUTTON_X",true).ok
         ok = ok and prefs.save_local(draft)
     elif args[0] == "read":
         prefs.apply_bindings()

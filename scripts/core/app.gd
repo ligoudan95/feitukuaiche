@@ -56,6 +56,7 @@ func start_game(new_game: bool, confirmed := false) -> Dictionary:
 		if not confirmed and (previous.ok or previous.get("damaged", false)):
 			return {"ok": false, "confirm": true}
 		var fresh: Dictionary = data_registry.get_document("initial_state").state.duplicate(true)
+		preload("res://scripts/core/crew_model.gd").new(data_registry,fresh).initialize()
 		var saved: Dictionary = save_service.save_state(fresh)
 		if not saved.ok:
 			return saved

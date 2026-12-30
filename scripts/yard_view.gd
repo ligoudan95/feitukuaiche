@@ -145,13 +145,6 @@ func ground(surface: Node2D) -> void:
 
 func boxes() -> void:
     label(field.space.door+Vector2(0,70),"车门  ·  撤离点",MINT)
-    for zone in field.level.encounter_groups:
-        if zone.id not in field.run.groups or not field.sees(field.space.zones[zone.id].position+Vector2(56,24)):
-            continue
-        var rect: Rect2 = field.space.zones[zone.id]
-        var pos := rect.position
-        var tint := MINT if zone.id in field.run.cleared_groups else Color("ddc8a3")
-        label(pos+Vector2(56,24),zone.id+"  "+zone.label,tint,15)
     var mark := Space.point(field.level.claw_mark)
     if field.sees(mark):
         for i in 3:
@@ -213,6 +206,7 @@ func actors(aim: Vector2, progress: float, reduce_flash: bool) -> void:
     elif act == "hit":
         frame = int((time-field.lead.hurt)*16)%2
     var pose := Actor.pose(aim,stride,act,frame)
+    pose.id=field.lead.id
     muzzle = p+pose.muzzle
     c.draw_arc(p,18,0,TAU,48,Color.WHITE,2,true)
     Actor.human(c,p,pose,false,false,not reduce_flash and time-field.lead.hurt<0.1)
@@ -250,3 +244,34 @@ func warnings() -> void:
         else:
             c.draw_dashed_line(p,end,Color("ff9a73"),3,6)
         label(p+Vector2.UP*31,"!",RED,19)
+
+func squad_overlay(squad,reduce: bool) -> void:
+    for a in squad.team:
+        var p:Vector2=a.position
+        var main:bool=a.id==field.lead.id
+        if not main:
+            var action:="fall" if a.defeated else ("search" if a.job!="" else ("fire" if a.flash>0 else ("walk" if a.moving else "idle")))
+            var pose:=Actor.pose(a.face,a.face,action,5 if a.defeated else int(field.clock*10)%3)
+            pose.id=a.id
+            Actor.human(c,p,pose,false,false,not reduce and field.clock-a.hurt<0.1)
+        var tint:=Color.WHITE if main else MINT
+        if a.defeated:
+            tint=RED
+        label(p+Vector2.UP*39,a.label+(" ↓" if a.defeated else ""),tint,13)
+        c.draw_rect(Rect2(p+Vector2(-15,-29),Vector2(30,3)),INK)
+        c.draw_rect(Rect2(p+Vector2(-15,-29),Vector2(30.0*a.health/a.max_health,3)),tint)
+        if field.strength(a,"cover")>0:
+            c.draw_arc(p,21,0,TAU,36,MINT,2)
+        if a.job!="":
+            c.draw_arc(p,24,-PI/2,TAU*(1-a.time/a.duration)-PI/2,36,GOLD,3)
+    var t:Dictionary=squad.turret
+    if not t.is_empty() and not t.defeated:
+        c.draw_circle(t.position,13,INK)
+        c.draw_circle(t.position,9,GOLD)
+        c.draw_line(t.position,t.position+t.face*22,MINT,5)
+        label(t.position+Vector2.UP*23,"炮台 %d"%t.shots,GOLD,12)
+    if squad.mark!="" and squad.missing<squad.crew.skills.mark_targets.memory:
+        c.draw_arc(squad.memory,25,0,TAU,42,GOLD,2)
+        label(squad.memory+Vector2.UP*52,"标记" if squad.missing==0 else "最后位置",GOLD,13)
+    if squad.focus!="" and field.sees(field.actors[squad.focus].position):
+        label(field.actors[squad.focus].position+Vector2.DOWN*33,"集火",RED,14)

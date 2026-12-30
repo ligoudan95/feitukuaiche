@@ -39,6 +39,12 @@ if ($LASTEXITCODE -ne 0 -or $yard -notmatch "M7 checks: [1-9][0-9]*, failures: 0
     throw "M7 旧货场与敌人专项验证失败"
 }
 
+$squad = (& $GodotPath --headless --path (Get-Location).Path --script res://tests/run_m8_tests.gd 2>&1 | Out-String)
+Write-Output $squad
+if ($LASTEXITCODE -ne 0 -or $squad -notmatch "M8 checks: [1-9][0-9]*, failures: 0" -or $squad -match "ERROR:|instances were leaked") {
+    throw "M8 小队专项验证失败"
+}
+
 $slot = "run_" + [Guid]::NewGuid().ToString("N")
 foreach ($phase in @("write", "read")) {
     $settings = (& $GodotPath --headless --path (Get-Location).Path --quit-after 100 --script res://tests/run_settings_resume.gd -- $phase $slot 2>&1 | Out-String)

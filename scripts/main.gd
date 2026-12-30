@@ -16,6 +16,7 @@ var status_label: Label
 var resources_label: Label
 var station_label: Label
 var side: VBoxContainer
+var selected_actor:="lead_lan"
 var side_scroll: ScrollContainer
 var navigation: HBoxContainer
 var car_buttons: HBoxContainer
@@ -517,6 +518,13 @@ func _add_exploration_entry(current_id: String) -> void:
 func _show_preparation() -> void:
 	prepared = App.exploration_service.preparation(App.game_state.current_node_id)
 	TripPages.preparation(side, prepared)
+	var model=App.companion_service.model
+	_note(side,"携行 %.2f / %.1f kg"%[model.weight(prepared.carry)/1000.0,model.capacity()/1000.0])
+	for key in ["ammo","medical_supply"]:
+		var line:=Panels.row(side)
+		Panels.label(line,"%s × %d"%[App.data_registry.get_row("resources",key).display_name,prepared.carry[key]]).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		for count in ([-10,-1,1,10] if key=="ammo" else [-1,1]):
+			_add_button(line,"%+d"%count,_crew_op.bind(model.adjust.bind(key,count)))
 	back_button.text = "取消下车"
 	_add_button(actions, "调整出战队伍", _show_page.bind("party"))
 	var enter := Panels.button(actions, "确认下车", _enter_exploration.bind(prepared))
@@ -771,13 +779,13 @@ func _note(parent: Container, message: String, highlight := false) -> void:
 func _refresh_party() -> void:
 	var active: Array = App.game_state.active_companions
 	var party = App.companion_service
-	_heading(party_box, "出战 %d / %d    生命 %d / %d" % [active.size(), party.rules.max_active, App.game_state.player_health, party.rules.max_health])
+	_heading(party_box, "出战 %d / %d    生命 %d / %d" % [active.size(), party.rules.max_active, App.game_state.crew.lead_lan.health, party.model.maximum("lead_lan")])
 	for id in App.data_registry.get_table("companions"):
 		var member: Dictionary = App.data_registry.get_row("companions", id)
 		var button := Button.new()
 		var detail := "抢修断轨、开启维修棚"
 		if member.combat_role == "scout":
-			detail = "侦察入口、标记图纸"
+			detail = "侦察入口、标记敌人"
 		elif member.combat_role == "medic":
 			detail = "撤离治疗 ×%.2f" % float(member.job_bonus_value)
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -788,7 +796,97 @@ func _refresh_party() -> void:
 		button.disabled = not party.can_change_party()
 		button.pressed.connect(_toggle_member.bind(id))
 		party_box.add_child(button)
-	_note(party_box, "点击切换出战状态。第一位队友决定武器和移速。")
+	_note(party_box, "点击切换出战状态。林岚固定出战，选择成员查看装备和伤势。")
+
+	var model=party.model
+	var names:=Panels.row(party_box)
+	for who in model.IDS:
+		var pick:=Panels.button(names,model.row(who).display_name,_select_actor.bind(who))
+		pick.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		pick.disabled=selected_actor==who
+	var id:=selected_actor
+	var data: Dictionary=App.game_state.crew[id]
+	var stats: Dictionary=model.stats(id)
+	var skill: Dictionary=model.skills[stats.skill]
+	var injury: String={"well":"健康","light":"轻伤","heavy":"重伤"}[data.injury]
+	_heading(party_box,"%s   %d / %d    %s"%[model.row(id).display_name,data.health,stats.max_health,injury])
+	_note(party_box,"%s · 冷却 %s 秒    %s"%[skill.label,model.row(id).skill_cooldown_seconds, _gear_text(stats,model.capacity())])
+	var perks=model.perks
+	var learned:bool=model.upgraded()
+	match id:
+		"lead_lan":
+			_note(party_box,"掩护 %.0f → %.0f 米，降低 %.0f%% 伤害，受击仍会中断救援。%s"%[skill.radius,skill.radius+perks.gesture_m,skill.armor*100,"调车手势已解锁" if learned else "寻图领奖后扩大范围"])
+		"engineer_mai":
+			_note(party_box,"架设 %.1f → %.1f 秒 · %s。材料回收随工坊生产开放。"%[skill.cast,perks.fast_cast,"快速架设已生效" if learned else "寻图领奖后解锁"])
+		"scout_ren":
+			_note(party_box,"标记保留最后观察点，作为默认集火目标。无增伤。")
+		"medic_su":
+			_note(party_box,"群体治疗 %d · 本次停靠剩余 %d 次，无法复活。"%[skill.hp,App.game_state.visit.charges])
+	if data.injury!="well":
+		if data.injury=="heavy":
+			_add_button(party_box,"免费包扎 · 恢复行动",_crew_op.bind(model.treat.bind(id,true)))
+		_add_button(party_box,"用药治愈 · %d 份"%[model.rules.heavy_cost if data.injury=="heavy" else model.rules.light_cost],_crew_op.bind(model.treat.bind(id,false)))
+	if App.game_state.current_node_id=="ash_station" and id=="lead_lan":
+		_add_button(party_box,"归还开锁器" if App.game_state.gear.has("loan_pick") else "免费借用并装备开锁器",_crew_op.bind(model.loan))
+	for slot in model.SLOTS:
+		var key:String=data[slot]
+		var desc:String={"weapon":"武器","armor":"防具","tool":"工具"}[slot]
+		var title:String=model.item(key).get("display_name","空")
+		var line:=Panels.row(party_box)
+		Panels.label(line,desc+"   "+title).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		if key!="":
+			_add_button(line,"卸下",_crew_op.bind(model.assign.bind(id,slot,"")))
+		for uid in App.game_state.gear:
+			var item:Dictionary=model.item(uid)
+			if item.slot!=slot or key==uid or App.game_state.gear[uid].bound not in ["",id]:
+				continue
+			var preview_item:Dictionary=model.preview(id,slot,uid)
+			var owner:="仓库"
+			for member in model.IDS:
+				if App.game_state.crew[member][slot]==uid:
+					owner=model.row(member).display_name
+			var candidate:=Panels.button(party_box,"装备 %s  ·  来自%s"%[item.display_name,owner],_crew_op.bind(model.assign.bind(id,slot,uid)))
+			candidate.disabled=preview_item.has("error")
+			_note(party_box,preview_item.error if candidate.disabled else _gear_text(preview_item,preview_item.capacity))
+	if active.size()<party.rules.max_active:
+		for who in model.IDS.slice(1):
+			if who not in active and model.available(who):
+				_add_button(party_box,"补齐队伍 · "+model.row(who).display_name,_toggle_member.bind(who))
+				break
+	else:
+		for who in model.IDS.slice(1):
+			if who not in active and model.available(who):
+				for seat in active.size():
+					var ids:=active.duplicate()
+					ids[seat]=who
+					_add_button(party_box,"用%s替换%s"%[model.row(who).display_name,model.row(active[seat]).display_name],_replace_members.bind(ids))
+
+func _gear_text(stats:Dictionary,capacity:int)->String:
+	var w:Dictionary=stats.gun
+	var text:="%.2f 米/秒 · 减伤 %d%% · 背包 %.1f kg"%[stats.speed/App.data_registry.get_document("explorations").settings.pixels_per_meter,roundi(stats.armor*100),capacity/1000.0]
+	if not w.is_empty():
+		text+="\n%s  %s伤害 %s · 间隔 %ss · %sm · %s 发 · 换弹 %ss"%[w.display_name,"全片" if w.id=="shotgun_basic" else "",w.damage,w.fire_interval_seconds,w.range_meters,w.magazine_size,w.reload_seconds]
+	return text
+
+func _select_actor(id:String)->void:
+	selected_actor=id
+	_refresh_panel()
+
+func _crew_op(action:Callable)->void:
+	var message:String=action.call()
+	var offset:=side_scroll.scroll_vertical
+	status_label.text=message if message!="" else "整备已更新"
+	if message=="":
+		_checkpoint()
+	_refresh()
+	side_scroll.set_deferred("scroll_vertical",offset)
+
+func _replace_members(ids:Array)->void:
+	var result:Dictionary=App.companion_service.set_party(ids)
+	status_label.text="队伍已调整" if result.ok else result.error
+	if result.ok:
+		_checkpoint()
+	_refresh()
 
 func _toggle_member(id: String) -> void:
 	var next: Array = App.game_state.active_companions.duplicate()
@@ -845,7 +943,7 @@ func _claim(id: String) -> void:
 		status_label.text = result.error
 		return
 	reward_id = ""
-	status_label.text = "任务奖励已领取"
+	status_label.text = "任务奖励已领取"+ (" · 调车手势与快速架设已解锁，可在队伍页预览，再下车试用。" if id=="quest_departure" else "")
 	if not result.get("already_claimed", false):
 		App.sounds.play("claim")
 		_checkpoint()

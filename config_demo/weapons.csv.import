@@ -6,10 +6,10 @@ uid="uid://dau5rjgkcvob4"
 
 [deps]
 
-files=["res://config_demo/weapons.display.translation", "res://config_demo/weapons.damage.translation", "res://config_demo/weapons.fire.translation", "res://config_demo/weapons.range.translation", "res://config_demo/weapons.magazine.translation", "res://config_demo/weapons.reload.translation", "res://config_demo/weapons.ammo.translation", "res://config_demo/weapons.move.translation"]
+files=["res://config_demo/weapons.display.translation", "res://config_demo/weapons.damage.translation", "res://config_demo/weapons.fire.translation", "res://config_demo/weapons.range.translation", "res://config_demo/weapons.magazine.translation", "res://config_demo/weapons.reload.translation", "res://config_demo/weapons.ammo.translation", "res://config_demo/weapons.move.translation", "res://config_demo/weapons.fire.translation"]
 
 source_file="res://config_demo/weapons.csv"
-dest_files=["res://config_demo/weapons.display.translation", "res://config_demo/weapons.damage.translation", "res://config_demo/weapons.fire.translation", "res://config_demo/weapons.range.translation", "res://config_demo/weapons.magazine.translation", "res://config_demo/weapons.reload.translation", "res://config_demo/weapons.ammo.translation", "res://config_demo/weapons.move.translation"]
+dest_files=["res://config_demo/weapons.display.translation", "res://config_demo/weapons.damage.translation", "res://config_demo/weapons.fire.translation", "res://config_demo/weapons.range.translation", "res://config_demo/weapons.magazine.translation", "res://config_demo/weapons.reload.translation", "res://config_demo/weapons.ammo.translation", "res://config_demo/weapons.move.translation", "res://config_demo/weapons.fire.translation"]
 
 [params]
 

@@ -37,6 +37,10 @@ static func human(c, p: Vector2, pose_data: Dictionary, enemy: bool, dim: bool, 
         trim = Color("86755e")
     if hit:
         coat = Color.WHITE
+    if not enemy and not hit:
+        coat={"engineer_mai":Color("a2732b"),"scout_ren":Color("386855"),"medic_su":Color("bdc8bc")}.get(pose_data.get("id",""),coat)
+        if pose_data.get("id")=="medic_su":
+            trim=Color("cf4741")
     var side: Vector2 = pose_data.axis.orthogonal()
     var h: Vector2 = p+pose_data.head
     c.draw_circle(p+Vector2(2,1),12,Color("14131066"))

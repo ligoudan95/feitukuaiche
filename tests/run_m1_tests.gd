@@ -198,7 +198,7 @@ func _test_guidance() -> Dictionary:
         return {"ok": false, "error": "已空箱仍被提示"}
     e.fail_exploration()
     e.dismiss_report()
-    return {"ok": c.quests.guidance().contains("×6") and c.quests.guidance().contains(shelf.display_name)}
+    return {"ok": c.quests.next_step()=="claim" and c.state.inventory.mechanical_part>=8}
 
 func _test_input_contract() -> Dictionary:
     var registry = _new_context().registry
@@ -448,7 +448,7 @@ func _test_route_quote() -> Dictionary:
     var quote: Dictionary = c.travel.preview_route("old_yard")
     if not quote.ok or quote.options.size() != 4 or original != c.state:
         return {"ok": false, "error": "预览改变起始状态或缺选项"}
-    c.state.active_companions = ["scout_ren"]
+    c.state.active_companions = ["scout_ren","medic_su"]
     var changed: Dictionary = c.state.duplicate(true)
     if c.travel.start_travel("old_yard", quote).ok or c.state != changed:
         return {"ok": false, "error": "出战名单变更后旧报价仍能发车"}
@@ -656,7 +656,7 @@ func _test_expedition_report() -> Dictionary:
     if not e.extract().ok or not e.report_pending():
         return {"ok": false, "error": "撤离没有待查看摘要"}
     var last: Dictionary = c.state.last_exploration_result
-    if last.report.ammo_spent != 1 or last.resources.ammo != 12 or c.inventory.get_amount("ammo") != plan.ammo + 11:
+    if last.report.ammo_spent != 1 or last.resources.ammo != 12 or c.inventory.get_amount("ammo") != before.inventory.ammo + 11:
         return {"ok": false, "error": "拾取弹药与耗弹混算"}
     var kept: Dictionary = c.state.inventory.duplicate()
     if not e.dismiss_report() or e.dismiss_report() or e.extract().ok or c.state.inventory != kept:
@@ -712,9 +712,9 @@ func _test_party() -> Dictionary:
     if c.party.set_party(["engineer_mai"]).ok or c.travel.resolve_pending_event("engineer_repair").ok:
         return {"ok": false, "error": "断轨期间换队或无麦抢修"}
     c.travel.resolve_pending_event("pay_parts")
-    if c.exploration.start_exploration("old_yard").ok:
-        return {"ok": false, "error": "无麦进入后可能无法取得图纸"}
-    c.party.set_party(["engineer_mai"])
+    if not c.exploration.start_exploration("old_yard").ok or c.exploration.crew.can_unlock() or not c.exploration.extract().ok:
+        return {"ok":false,"error":"无工具应允许进入并提前撤离"}
+    c.party.set_party(before)
     if not c.exploration.start_exploration("old_yard").ok or c.party.set_party(before).ok:
         return {"ok": false, "error": "停靠换人或探索锁定失败"}
     _open_box(c.exploration,"repair_locked")
@@ -739,10 +739,10 @@ func _test_support() -> Dictionary:
     var su := _extracted("medic_su")
     if ren.party.scout_hint("old_yard").is_empty() or not su.party.scout_hint("old_yard").is_empty():
         return {"ok": false, "error": "侦察提示未随编队改变"}
-    if ren.state.player_health != 70 or su.state.player_health != 75:
+    if ren.state.crew.lead_lan.health != 70 or su.state.crew.lead_lan.health != 75:
         return {"ok": false, "error": "恢复量不符"}
     su.exploration.start_exploration("old_yard")
-    return {"ok": su.state.exploration.player_health == 75 and su.exploration.extract().recovery.after == 100}
+    return {"ok": su.state.exploration.player_health == 75 and su.exploration.extract().recovery.after == 75}
 
 func _test_retry() -> Dictionary:
     var c := _new_context()
@@ -756,10 +756,15 @@ func _test_retry() -> Dictionary:
     e.battle.enter(Vector2(200,130))
     var source: Dictionary = e.battle.run.enemies[0]
     source.position = Vector2(378,130)
+    for a in e.squad.team.slice(1):
+        a.health=0
+        a.defeated=true
     e.battle.launch(source,Vector2.LEFT,300,999,864)
     e.step(Vector2.ZERO,0.25)
     if e.fail_exploration().ok or c.state.inventory.railway_map != 1:
         return {"ok": false, "error": "倒地结算异常"}
+    for id in e.crew.roster():
+        e.crew.treat(id,true)
     e.start_exploration("old_yard")
     _open_box(e,"repair_locked")
     _open_box(e,"shelf_crate")
@@ -817,7 +822,7 @@ func _test_m4_save() -> Dictionary:
             return {"ok": false, "error": "写入失败"}
         var loaded: Dictionary = save.load_state_from_paths(paths[0], paths[2])
         c = _new_context(loaded.state)
-        if c.quests.get_quest_status("quest_departure").status != stage or c.state.player_health != 75 or not c.state.active_companions.has("medic_su"):
+        if c.quests.get_quest_status("quest_departure").status != stage or c.state.crew.lead_lan.health != 75 or not c.state.active_companions.has("medic_su"):
             return {"ok": false, "error": "进度或队伍未恢复"}
         if stage == "ready":
             c.quests.claim_reward("quest_departure")
@@ -837,7 +842,7 @@ func _test_m4_save() -> Dictionary:
     for item in paths:
         if FileAccess.file_exists(item):
             DirAccess.remove_absolute(ProjectSettings.globalize_path(item))
-    return {"ok": migrated.content_version == 2 and migrated.inventory == old.inventory and migrated.train == old.train and not migrated.unlocked_modules.has("disassembly_bench") and migrated.quests.quest_departure.status == "active"}
+    return {"ok": migrated.content_version == 3 and migrated.inventory == old.inventory and migrated.train == old.train and not migrated.unlocked_modules.has("disassembly_bench") and migrated.quests.quest_departure.status == "active"}
 
 func _test_bad_config() -> Dictionary:
     var registry = _new_context().registry
@@ -919,10 +924,13 @@ func _shooting_context(leader := "engineer_mai") -> Dictionary:
         return c
     c.state.current_node_id = "old_yard"
     var team := [leader]
+    if leader=="engineer_mai":
+        team.append("scout_ren")
     if leader != "engineer_mai":
         team.append("engineer_mai")
     if not c.party.set_party(team).ok or not c.exploration.start_exploration("old_yard").ok:
         return {"ok": false, "error": "战斗初始化失败"}
+    c.exploration.battle.switch_to(leader)
     return c
 
 func _test_weapon_fire() -> Dictionary:
@@ -939,7 +947,7 @@ func _test_weapon_fire() -> Dictionary:
         run.enemies[0].position = target
         var ammo: int = c.inventory.get_amount("ammo")
         service.battle.enter(origin)
-        if not service.fire(origin, target).ok or c.inventory.get_amount("ammo") != ammo - int(row.ammo_cost_per_shot):
+        if not service.fire(origin, target).ok or c.inventory.get_amount("ammo") != ammo or run.ammo_spent!=int(row.ammo_cost_per_shot):
             return {"ok": false, "error": "弹耗错误 " + leader}
         var bullet: Dictionary = run.projectiles[0]
         if not is_equal_approx(bullet.remaining, float(row.range_meters) * settings.pixels_per_meter):
@@ -968,13 +976,11 @@ func _test_projectile_collision() -> Dictionary:
     var far: Dictionary = run.enemies[0]
     var near: Dictionary = run.enemies[1]
     far.position = Vector2(378,130)
-    near.group = "A"
     near.position = Vector2(260,130)
     var origin := Vector2(181, 130)
     var target := Vector2(410, 130)
     var service = c.exploration
     # A nearer enemy outside the line of fire must never steal the shot.
-    run.enemies[2].group = "A"
     run.enemies[2].position = Vector2(220,160)
     service.battle.enter(origin)
     near.health = 1
@@ -997,21 +1003,24 @@ func _test_projectile_guards() -> Dictionary:
     var origin := Vector2(181, 130)
     var target := Vector2(410, 130)
     var run: Dictionary = c.state.exploration
-    c.state.inventory.ammo = 2
+    service.battle.lead.mag=["train","train"]
+    service.squad.reserve.clear()
     service.battle.enter(origin)
-    if service.fire(origin, origin).ok or not service.fire(origin, target).ok or service.fire(origin, target).ok or c.state.inventory.ammo != 1:
+    if service.fire(origin, origin).ok or not service.fire(origin, target).ok or service.fire(origin, target).ok or service.battle.lead.mag.size()!=1:
         return {"ok": false, "error": "无效瞄准或冷却扣弹"}
     service.advance_projectiles(float(service.current_weapon().fire_interval_seconds))
-    if not service.fire(origin, target).ok or c.state.inventory.ammo != 0:
+    if not service.fire(origin, target).ok or not service.battle.lead.mag.is_empty():
         return {"ok": false, "error": "冷却结束无法射击"}
     service.advance_projectiles(1.0)
-    if service.fire(origin, target).ok or not run.projectiles.is_empty() or c.state.inventory.ammo != 0:
+    if service.fire(origin, target).ok or not run.projectiles.is_empty() or not service.battle.lead.mag.is_empty():
         return {"ok": false, "error": "无弹仍生成子弹"}
-    c.inventory.add("ammo", 2)
+    service.battle.lead.mag.append("train")
     service.fire(origin, target)
     service.fail_exploration()
     if service.fire(origin, target).ok or not service.advance_projectiles(1.0).is_empty():
         return {"ok": false, "error": "离开战场仍可射击"}
+    for id in service.crew.roster():
+        service.crew.treat(id,true)
     service.start_exploration("old_yard")
     service.battle.enter(origin)
     if not c.state.exploration.projectiles.is_empty() or not service.fire(origin, target).ok:

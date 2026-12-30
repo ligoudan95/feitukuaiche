@@ -1,26 +1,109 @@
-﻿{
-  "version": 3,
-  "defaults": {"master": 80, "interaction": 80, "warning": 80, "deadzone": 20, "reduce_flash": false, "mode": "windowed", "ui_scale": 100, "subtitle_size": 18},
-  "limits": {"max_deadzone": 80, "trigger_threshold": 0.5, "min_scale": 90, "max_scale": 130, "confirm_seconds": 15, "min_subtitle": 16, "max_subtitle": 26},
+{
+  "version": 4,
+  "defaults": {
+    "master": 80,
+    "interaction": 80,
+    "warning": 80,
+    "deadzone": 20,
+    "reduce_flash": false,
+    "mode": "windowed",
+    "ui_scale": 100,
+    "subtitle_size": 18
+  },
+  "limits": {
+    "max_deadzone": 80,
+    "trigger_threshold": 0.5,
+    "min_scale": 90,
+    "max_scale": 130,
+    "confirm_seconds": 15,
+    "min_subtitle": 16,
+    "max_subtitle": 26
+  },
   "commands": {
-    "follow": ["1", "JOY_BUTTON_A"],
-    "defend": ["2", "JOY_BUTTON_B"],
-    "focus_fire": ["3", "JOY_BUTTON_X"],
-    "cease_fire": ["4", "JOY_BUTTON_Y"]
+    "follow": [
+      "1",
+      "JOY_BUTTON_A"
+    ],
+    "defend": [
+      "2",
+      "JOY_BUTTON_B"
+    ],
+    "focus_fire": [
+      "3",
+      "JOY_BUTTON_X"
+    ],
+    "cease_fire": [
+      "4",
+      "JOY_BUTTON_Y"
+    ]
   },
   "actions": {
-    "move_up": ["W", "JOY_AXIS_LEFT_Y_NEGATIVE"],
-    "move_down": ["S", "JOY_AXIS_LEFT_Y_POSITIVE"],
-    "move_left": ["A", "JOY_AXIS_LEFT_X_NEGATIVE"],
-    "move_right": ["D", "JOY_AXIS_LEFT_X_POSITIVE"],
-    "aim": ["MOUSE_POSITION", "JOY_AXIS_RIGHT"],
-    "fire": ["MOUSE_BUTTON_LEFT", "JOY_AXIS_TRIGGER_RIGHT"],
-    "command_modifier": ["JOY_AXIS_TRIGGER_LEFT"],
-    "use_skill": ["SPACE", "JOY_BUTTON_RB"],
-    "switch_companion_previous": ["Q", "JOY_BUTTON_LB"],
-    "switch_companion_next": ["E", "JOY_BUTTON_DPAD_RIGHT"],
-    "interact": ["F", "JOY_BUTTON_A"],
-    "extract": ["R", "JOY_BUTTON_Y"],
-    "pause": ["ESCAPE", "JOY_BUTTON_START"]
+    "move_up": [
+      "W",
+      "JOY_AXIS_LEFT_Y_NEGATIVE"
+    ],
+    "move_down": [
+      "S",
+      "JOY_AXIS_LEFT_Y_POSITIVE"
+    ],
+    "move_left": [
+      "A",
+      "JOY_AXIS_LEFT_X_NEGATIVE"
+    ],
+    "move_right": [
+      "D",
+      "JOY_AXIS_LEFT_X_POSITIVE"
+    ],
+    "aim": [
+      "MOUSE_POSITION",
+      "JOY_AXIS_RIGHT"
+    ],
+    "fire": [
+      "MOUSE_BUTTON_LEFT",
+      "JOY_AXIS_TRIGGER_RIGHT"
+    ],
+    "command_modifier": [
+      "JOY_AXIS_TRIGGER_LEFT"
+    ],
+    "use_skill": [
+      "SPACE",
+      "JOY_BUTTON_RB"
+    ],
+    "switch_companion_previous": [
+      "Q",
+      "JOY_BUTTON_LB"
+    ],
+    "switch_companion_next": [
+      "E",
+      "JOY_BUTTON_DPAD_RIGHT"
+    ],
+    "interact": [
+      "F",
+      "JOY_BUTTON_A"
+    ],
+    "extract": [
+      "R",
+      "JOY_BUTTON_Y"
+    ],
+    "pause": [
+      "ESCAPE",
+      "JOY_BUTTON_START"
+    ],
+    "reload": [
+      "X",
+      "JOY_BUTTON_X"
+    ],
+    "medicine": [
+      "H",
+      "JOY_BUTTON_DPAD_DOWN"
+    ],
+    "cycle_target": [
+      "TAB",
+      "JOY_BUTTON_DPAD_UP"
+    ],
+    "cancel_aim": [
+      "MOUSE_BUTTON_RIGHT",
+      "JOY_BUTTON_B"
+    ]
   }
 }

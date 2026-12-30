@@ -8,13 +8,19 @@ static func note(parent: Container, message: String, highlight := false) -> void
 
 static func preparation(side: Container, plan: Dictionary) -> void:
 	Panels.label(side, "旧货场  /  下车准备", 21, Panels.GOLD)
-	var names: Array[String] = []
+	var names: Array[String] = ["林岚"]
 	for id in plan.members:
 		names.append(App.data_registry.get_row("companions", id).display_name)
 	Panels.stat(side, "出战顺序", "、".join(names))
-	Panels.stat(side, "队首武器", plan.weapon)
+	Panels.stat(side, "林岚武器", plan.weapon)
 	Panels.stat(side, "生命", "%d / %d" % [plan.health, plan.max_health])
 	Panels.stat(side, "可用弹药", str(plan.ammo))
+	var info:=PackedStringArray()
+	for id in plan.layout.magazines:
+		info.append("%s %d"%[App.companion_service.model.row(id).display_name,plan.layout.magazines[id]])
+	note(side,"弹匣  "+" · ".join(info)+"  /  共享 %d"%plan.layout.reserve)
+	if not plan.unlock and not plan.has_objective:
+		note(side,"缺开锁资格，可先普通搜刮。回车换麦，或在灰烬站借开锁器。",true)
 	side.add_child(HSeparator.new())
 	if not plan.can_fire:
 		note(side, App.data_registry.label("no_ammo"), true)
@@ -26,6 +32,12 @@ static func preparation(side: Container, plan: Dictionary) -> void:
 		note(side, "前往东南维修棚，按住互动键开启金色锁箱。可从西侧车门提前撤离。")
 	if not plan.scout_hint.is_empty() and not plan.has_objective:
 		note(side, plan.scout_hint, true)
+	note(side,App.hint("controls"))
+	var orders:=PackedStringArray()
+	for key in App.controls.config.commands:
+		var token:String=App.controls.config.commands[key][int(App.using_pad)]
+		orders.append(App.ControlSettings.caption(token)+" "+App.ControlSettings.ORDERS[key])
+	note(side,"小队指令   "+("LT + " if App.using_pad else "")+" / ".join(orders))
 	if App.in_debug():
 		note(side, App.data_registry.label("debug_active"))
 	else:
@@ -41,6 +53,9 @@ static func summary(side: Container, result: Dictionary) -> void:
 		note(side, "本次没有新增入库物资。")
 	else:
 		note(side, "已入库  ·  " + App.data_registry.describe_resources(kept))
+	for id in report.get("members",{}):
+		var a:Dictionary=report.members[id]
+		Panels.stat(side,App.companion_service.model.row(id).display_name,"生命 %d · %s · 耗弹 %d"%[a.health,{"well":"健康","light":"轻伤","heavy":"重伤，需包扎"}[a.injury],a.spent])
 	if not report.is_empty():
 		if not report.lost.is_empty():
 			note(side, "未带回  ·  " + App.data_registry.describe_resources(report.lost), true)

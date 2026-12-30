@@ -15,11 +15,11 @@ def read_json(name):
 def test_m1_config_files_are_parseable():
     for name in ["resources.csv", "train_car_types.csv", "train_modules.csv"]:
         assert read_csv(name)
-    assert read_json("initial_state.json")["version"] == 2
+    assert read_json("initial_state.json")["version"] == 3
 
 def test_m6_control_bindings_and_hints():
     config = read_json("input_actions.json")
-    assert config["version"] == 3
+    assert config["version"] == 4
     actions = config["actions"]
     assert actions["pause"] == ["ESCAPE", "JOY_BUTTON_START"]
     assert actions["command_modifier"] == ["JOY_AXIS_TRIGGER_LEFT"]
@@ -129,7 +129,7 @@ def test_config_reject_duplicate_json_ids():
 
 def test_m5_feedback_configuration():
     exploration = read_json("explorations.json")
-    assert exploration["version"] == 6
+    assert exploration["version"] == 7
     assert all(exploration["settings"][key] > 0 for key in ("interaction_radius", "pixels_per_meter", "movement_scale", "projectile_speed_mps", "enemy_radius_px", "projectile_radius_px"))
     for enemy in read_csv("enemies.csv"):
         assert 0 < float(enemy["warning_seconds"]) <= float(enemy["attack_interval_seconds"])

@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://sxuvg55ho4fi"
+
+[deps]
+
+files=["res://config_demo/protagonists.display.translation", "res://config_demo/protagonists.max.translation", "res://config_demo/protagonists.move.translation", "res://config_demo/protagonists.starting.translation", "res://config_demo/protagonists.skill.translation", "res://config_demo/protagonists.skill.translation"]
+
+source_file="res://config_demo/protagonists.csv"
+dest_files=["res://config_demo/protagonists.display.translation", "res://config_demo/protagonists.max.translation", "res://config_demo/protagonists.move.translation", "res://config_demo/protagonists.starting.translation", "res://config_demo/protagonists.skill.translation", "res://config_demo/protagonists.skill.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

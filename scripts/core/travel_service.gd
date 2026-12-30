@@ -50,6 +50,8 @@ func preview_route(destination_id: String) -> Dictionary:
     var reason := ""
     if not state.pending_travel.is_empty() or not state.get("exploration", {}).is_empty():
         reason = "请先完成当前行程或探索"
+    elif state.has("crew") and (state.active_companions.size()!=2 or ([state.protagonist_id]+state.active_companions).any(func(id): return state.crew[id].injury=="heavy")):
+        reason="请先包扎或补齐两名同行"
     elif not has_requirement:
         reason = "需要安装%s" % registry.get_row("train_modules", requirement).display_name
     elif fuel < fuel_cost:
@@ -88,6 +90,7 @@ func start_travel(destination_id: String, quote: Dictionary = {}) -> Dictionary:
     var travel_id := "travel_%d" % int(state["travel_counter"])
     var event_id: String = preview.event_id
     state["pending_travel"] = {
+        "party":state.active_companions.duplicate(),
         "travel_id": travel_id,
         "from_node": get_current_node_id(),
         "to_node": destination_id,
@@ -96,6 +99,8 @@ func start_travel(destination_id: String, quote: Dictionary = {}) -> Dictionary:
         "event_id": event_id,
         "status": "event_pending" if not event_id.is_empty() else "arrived"
     }
+    if state.has("crew"):
+        preload("res://scripts/core/crew_model.gd").new(registry,state).reset_visit()
     if event_id.is_empty():
         _complete_travel({"option_id": "no_event", "time_seconds": 0, "damage_rate": 0.0})
         return {"ok": true, "status": "arrived", "travel_id": travel_id}
@@ -118,7 +123,7 @@ func _option_views(event: Dictionary, paid_fuel: int, available_fuel: int) -> Ar
         var required: String = item.get("requires_companion_id", "")
         var member: String = registry.get_row("companions", required).get("display_name", "")
         var reasons: Array[String] = []
-        if not required.is_empty() and required not in state.active_companions:
+        if not required.is_empty() and required not in state.pending_travel.get("party",state.active_companions):
             reasons.append("需要%s出战" % member)
         for id in costs:
             var missing: int = costs[id] - inventory.get_amount(id)

@@ -1,8 +1,12 @@
 {
-  "version": 2,
-  "party": {"max_active": 2, "max_health": 100, "extraction_heal": 20},
+  "version": 3,
+  "party": {
+    "max_active": 2,
+    "max_health": 100,
+    "extraction_heal": 20
+  },
   "state": {
-    "content_version": 2,
+    "content_version": 3,
     "inventory": {
       "credit": 300,
       "scrap": 18,
@@ -15,20 +19,56 @@
     "train": {
       "fuel_amount": 30,
       "cars": [
-        {"car_type_id": "cargo", "condition": 1.0, "installed_modules": ["shelf_rack"]},
-        {"car_type_id": "workshop", "condition": 1.0, "installed_modules": []}
+        {
+          "car_type_id": "cargo",
+          "condition": 1.0,
+          "installed_modules": [
+            "shelf_rack"
+          ]
+        },
+        {
+          "car_type_id": "workshop",
+          "condition": 1.0,
+          "installed_modules": []
+        }
       ]
     },
     "current_node_id": "ash_station",
-    "visited_nodes": ["ash_station"],
-    "active_companions": ["engineer_mai", "scout_ren"],
+    "visited_nodes": [
+      "ash_station"
+    ],
+    "active_companions": [
+      "engineer_mai",
+      "scout_ren"
+    ],
     "travel_counter": 0,
     "pending_travel": {},
     "travel_history": [],
     "last_travel_event": {},
-    "unlocked_modules": ["shelf_rack", "distiller", "refrigerator", "map_table", "armor_plate", "repair_crane", "medical_bed", "ammo_bench", "lookout_post", "smoke_launcher"],
-    "unlocked_nodes": ["ash_station", "old_yard"],
-    "quests": {"quest_departure": {"status": "active"}},
-    "rules": {"module_remove_refund_rate": 0.5}
+    "unlocked_modules": [
+      "shelf_rack",
+      "distiller",
+      "refrigerator",
+      "map_table",
+      "armor_plate",
+      "repair_crane",
+      "medical_bed",
+      "ammo_bench",
+      "lookout_post",
+      "smoke_launcher"
+    ],
+    "unlocked_nodes": [
+      "ash_station",
+      "old_yard"
+    ],
+    "quests": {
+      "quest_departure": {
+        "status": "active"
+      }
+    },
+    "rules": {
+      "module_remove_refund_rate": 0.5
+    },
+    "protagonist_id": "lead_lan"
   }
 }

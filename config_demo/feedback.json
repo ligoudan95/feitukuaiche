@@ -9,7 +9,7 @@
   "text": {
     "objective": "目标  找到维修棚的铁路图纸",
     "prepare": "确认出战名单，选择「前往旧货场」。沿途断轨，带麦可节省零件。",
-    "need_engineer": "让麦出战才能打开维修棚。若队伍已满，先点一位队友让其休整。",
+    "need_engineer": "开锁需要可行动的麦或装备开锁器的林岚。无工具也可搜刮其他箱子。",
     "event": "选择断轨处理方式。付材料能保车况，找替代零件会损伤车厢。",
     "enter": "进入旧货场，前往东南维修棚，靠近金色箱子按住 {interact} 开锁。",
     "parts": "还缺机械零件。进入旧货场搜货架箱，返回西侧入口带出。",
@@ -35,7 +35,7 @@
     "return": "返回西侧入口  ·  %.0f 米",
     "extract": "已进入撤离区，按 {extract} 返回火车",
     "search": "{interact}  搜刮 %s",
-    "controls": "{move} 移动    {aim}瞄准 · {fire}开火    {interact} 搜刮    {extract} 撤离",
+    "controls": "{move}移动  {aim}瞄准  {fire}开火  {switch_companion_previous}/{switch_companion_next}切人  {use_skill}技能  {reload}装填  {medicine}用药  {interact}互动/救援  {cycle_target}换目标  {extract}撤离",
     "no_ammo": "弹药不足。搜刮入口补给箱，撤离后补充弹药。",
     "hit": "命中  −%d",
     "kill": "击倒  %s",

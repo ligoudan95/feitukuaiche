@@ -95,15 +95,15 @@ func valid_rect(a: Variant) -> bool:
 
 func check_map(m: Dictionary, settings: Dictionary, ai: Dictionary, errors: Array) -> void:
     var ids := {}
-    if not valid_rect(m.get("bounds")) or m.get("spawn_slots",[]).size() != 3 or m.get("encounter_groups",[]).size() != 4:
-        errors.append("old_yard.bounds, spawn_slots or encounter_groups invalid")
+    if not valid_rect(m.get("bounds")) or m.get("spawn_slots",[]).size() != 3:
+        errors.append("old_yard.bounds, spawn_slots invalid")
         return
     var bounds := Space.rect(m.bounds)
     if not Rect2(0,0,m.width,m.height).encloses(bounds):
         errors.append("old_yard.bounds outside map")
     for k in ["extraction","claw_mark","spawn"]:
         positive(m.get(k,{}),["x","y"] if k == "spawn" else ["x","y","radius"],k,errors)
-    for kind in ["solids","encounter_groups","spawn_slots","containers","enemies"]:
+    for kind in ["solids","spawn_slots","containers","enemies"]:
         if not m.get(kind) is Array or m[kind].is_empty():
             errors.append("old_yard."+kind+" missing")
             return
@@ -112,7 +112,7 @@ func check_map(m: Dictionary, settings: Dictionary, ai: Dictionary, errors: Arra
             if id.is_empty() or ids.has(id):
                 errors.append(kind+".id duplicate or empty "+id)
             ids[id] = true
-            if kind in ["solids","encounter_groups"]:
+            if kind in ["solids"]:
                 if not valid_rect(obj.get("rect")) or not bounds.grow(1).encloses(Space.rect(obj.rect)):
                     errors.append(id+".rect invalid")
             else:
@@ -120,19 +120,6 @@ func check_map(m: Dictionary, settings: Dictionary, ai: Dictionary, errors: Arra
     if not errors.is_empty():
         return
     var space := Space.new(m,settings)
-    var area := 0.0
-    var left := bounds.end.x
-    for g in m.encounter_groups:
-        var rect: Rect2 = space.zones[g.id]
-        if m.get("risk_zones",{}).get(g.id) not in [1.0,2.0,3.0] or g.get("label","") == "":
-            errors.append(g.id+".risk_zones or label invalid")
-        for id in space.zones:
-            if id != g.id and rect.intersects(space.zones[id]):
-                errors.append(g.id+".rect overlaps "+id)
-        area += rect.get_area()
-        left = minf(left,rect.position.x)
-    if left <= space.door.x+space.radius or area != (bounds.end.x+1-left)*(bounds.size.y+1):
-        errors.append("old_yard.encounter_groups gap or unsafe boundary")
     var start := Space.point(m.spawn)
     var r: float = settings.crew_radius_px
     if start != Space.point(m.spawn_slots[0]):
@@ -143,9 +130,9 @@ func check_map(m: Dictionary, settings: Dictionary, ai: Dictionary, errors: Arra
             errors.append(slot.id+".spawn_slots unreachable")
     for box in m.containers:
         var p := Space.point(box.position)
-        if not space.legal(p,r) or space.group(p) == "" or space.waypoint(start,p,r) == start:
+        if not space.legal(p,r) or space.waypoint(start,p,r) == start:
             errors.append(box.id+".position unreachable")
     for e in m.enemies:
         var p := Space.point(e.position)
-        if not space.legal(p,settings.enemy_radius_px) or space.group(p) != e.get("group") or ai.types[e.enemy_id].attack == "reserved":
-            errors.append(e.id+".position or group invalid")
+        if not space.legal(p,settings.enemy_radius_px) or space.safe(p) or ai.types[e.enemy_id].attack == "reserved":
+            errors.append(e.id+".position invalid")

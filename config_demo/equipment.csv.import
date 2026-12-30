@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://by8j11btt4srb"
+
+[deps]
+
+files=["res://config_demo/equipment.display.translation", "res://config_demo/equipment.slot.translation", "res://config_demo/equipment.mass.translation", "res://config_demo/equipment.weapon.translation", "res://config_demo/equipment.binding.translation", "res://config_demo/equipment.armor.translation", "res://config_demo/equipment.speed.translation", "res://config_demo/equipment.capacity.translation"]
+
+source_file="res://config_demo/equipment.csv"
+dest_files=["res://config_demo/equipment.display.translation", "res://config_demo/equipment.slot.translation", "res://config_demo/equipment.mass.translation", "res://config_demo/equipment.weapon.translation", "res://config_demo/equipment.binding.translation", "res://config_demo/equipment.armor.translation", "res://config_demo/equipment.speed.translation", "res://config_demo/equipment.capacity.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

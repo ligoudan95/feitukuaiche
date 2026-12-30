@@ -70,6 +70,8 @@ func claim_reward(id: String) -> Dictionary:
         return deposit
     state.unlocked_modules = modules
     state.quests[id] = {"status": "claimed", "claimed_at_node": state.current_node_id}
+    if state.has("crew"):
+        preload("res://scripts/core/crew_model.gd").new(registry,state).unlock()
     for next_id in definitions[id].unlocks:
         if not state.quests.has(next_id):
             state.quests[next_id] = {"status": "active"}
@@ -101,6 +103,8 @@ func guidance() -> String:
         var route: Dictionary = travel.preview_route("red_relay" if step == "travel" else "old_yard")
         if route.ok and not route.can_afford_fuel:
             return registry.label("fuel_gap").format({"station": route.display_name, "count": route.fuel_cost - route.current_fuel})
+    if step in ["prepare","enter"] and state.has("crew") and not preload("res://scripts/core/crew_model.gd").new(registry,state).can_unlock():
+        return registry.label("need_engineer")
     if step == "install":
         var module: String = registry.get_row("maps", "red_relay").required_module_id
         var costs: Dictionary = travel.train.get_module_cost(module)
@@ -119,7 +123,7 @@ func guidance() -> String:
                 continue
             var yard: Dictionary = registry.get_document("explorations").maps.old_yard
             for box in yard.containers:
-                if box.rewards.get(goal.target_id, 0) > 0 and box.requires_companion_id.is_empty():
+                if box.id not in state.get("visit",{}).get("opened",[]) and box.rewards.get(goal.target_id, 0) > 0 and box.requires_companion_id.is_empty():
                     return registry.label("parts_gap").format({"box": box.display_name, "count": goal.required - goal.current})
     return registry.label(step)
 
@@ -137,10 +141,6 @@ func next_step() -> String:
             return "install"
         return "travel" if gate.unlocked else "open"
     var yard: Dictionary = registry.get_document("explorations").maps.old_yard
-    if inventory.get_amount(yard.objective_resource_id) == 0:
-        for box in yard.containers:
-            if box.id == yard.objective_container_id and box.requires_companion_id != "" and box.requires_companion_id not in state.active_companions:
-                return "need_engineer"
     if travel.get_current_node_id() == "ash_station":
         return "prepare"
     return "parts" if inventory.get_amount(yard.objective_resource_id) > 0 else "enter"

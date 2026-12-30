@@ -1,0 +1,7 @@
+id,display_name,slot,mass_grams,weapon_id,binding,armor,speed,capacity_g
+smg_basic,短冲锋枪,weapon,2000,smg_basic,starter,0,1,0
+rifle_basic,半自动步枪,weapon,3000,rifle_basic,starter,0,1,0
+shotgun_basic,短霰弹枪,weapon,3000,shotgun_basic,starter,0,1,0
+plate_vest,拼板背心,armor,2000,,free,0.2,0.9,0
+field_pouch,轻型挂包,tool,500,,free,0,1,1000
+loan_pick,借用开锁器,tool,500,,loan,0,1,0

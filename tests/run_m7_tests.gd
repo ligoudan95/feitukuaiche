@@ -51,6 +51,16 @@ func start(p := Vector2(110,270)) -> void:
     run = state.exploration
     gun = run.enemies[0]
     dog = run.enemies[4]
+    # Preserve M7 single-shooter ballistics and enemy timing in isolation.
+    for helper in service.squad.team.slice(1):
+        battle.actors.erase(helper.id)
+    service.squad.team.resize(1)
+    service.squad.silent=true
+    battle.lead.health=100
+    battle.lead.gun=db.get_row("weapons","smg_basic")
+    battle.lead.mag.resize(24)
+    battle.lead.mag.fill("train")
+    run.player_health=100
     battle.enter(p)
 
 func frames(n: int, present := true) -> void:
@@ -67,15 +77,15 @@ func ranged_encounters() -> void:
         var target: Dictionary = run.enemies[pair[1]]
         check(service.fire(battle.lead.position,target.position).ok,"远射未发射")
         var audible: bool = pair[0].distance_to(target.position) <= battle.ai.noise_m * battle.settings.pixels_per_meter
-        check((target.group in run.groups) == audible and target.health == 45,"枪声传播与弹道命中未分离")
+        check((target.mode=="alert") == audible and target.health == 45,"枪声传播与弹道命中未分离")
         frames(23)
         check(target.health == 33 and run.projectiles.is_empty(),"远射穿过猎犬 "+target.id+" HP="+str(target.health))
-        check(target.group in run.groups and target.mode != "sleep","远射命中未激活 "+target.id)
+        check(target.mode!="guard","远射命中未激活 "+target.id)
 
     start(Vector2(200,345))
     service.fire(battle.lead.position,Vector2(540,430))
     frames(30)
-    check("B" not in run.groups and run.enemies[2].health == 45,"空射提前激活货架")
+    check(run.enemies[2].health == 45,"空射提前激活货架")
     start(Vector2(360,150))
     service.fire(battle.lead.position,dog.position)
     frames(30)
@@ -83,16 +93,16 @@ func ranged_encounters() -> void:
     start(Vector2(330,150))
     service.fire(battle.lead.position,dog.position)
     frames(30)
-    check(dog.health == 45 and "D" not in run.groups,"超射程误伤")
+    check(dog.health == 45,"超射程误伤")
     start(Vector2(700,340))
     service.fire(battle.lead.position,dog.position)
     frames(22)
-    check(dog.health == 45 and "D" not in run.groups,"远射穿过侧门实墙")
+    check(dog.health == 45,"远射穿过侧门实墙")
     start(Vector2(260,345))
     var turret: Dictionary = battle.add_actor("turret","turret",battle.lead.position,30,"mai")
-    battle.launch(turret,Vector2.RIGHT,336,12,864)
+    check(service.squad.choose(turret,14).is_empty(),"不可主动选择未警戒的犬")
     frames(23)
-    check("B" not in run.groups and run.enemies[2].health == 45,"炮台越区开战")
+    check(run.enemies[2].health == 45,"未警戒的犬不被主动攻击")
     start(Vector2(285,345))
     var runner: Dictionary = run.enemies[2]
     service.fire(battle.lead.position,runner.position)
@@ -139,7 +149,7 @@ func geometry() -> void:
     var world: Space = battle.space
     check(world.safe(Vector2(150,270)) and world.safe(Vector2(158,270)) and not world.safe(Vector2(170,270)),"车门闭圆")
     check(not service.fire(Vector2(150,270),Vector2(250,270)).ok and run.ammo_spent == 0,"圈内扣弹")
-    check(world.group(Vector2(640,245)) == "C" and world.group(Vector2(640,244)) == "D" and world.group(Vector2(420,190)) == "B","组界")
+    check(not world.has_method("group"),"地图仍依赖分区查询")
     var end := world.slide(Vector2(250,260),Vector2(260,32),12)
     check(absf(end.x-288)<0.1 and absf(end.y-292)<0.1,"长步穿墙或贴墙滑动失败")
     check(not world.legal(Vector2(320,240),12) and world.obstruction(Vector2(252,270),Vector2(390,270)) < INF,"实墙不挡设备或视野")
@@ -155,12 +165,12 @@ func geometry() -> void:
         check(p.distance_to(dest)<1,"三席绕障："+slot.id+str(p))
     battle.move_lead(Vector2(0,118))
     battle.move_lead(Vector2(650,0))
-    check(run.groups == ["A","B","C"],"长步跳过区界")
+    check(battle.lead.position.x>700 and not run.has("groups"),"长步连续移动")
     start(Vector2(400,140))
     var box: Dictionary = service.get_container("shelf_crate")
     var saved = box.position
     box.position = {"x":435,"y":140}
-    check(service.nearby_container(battle.lead.position).is_empty(),"隔区互动")
+    check(service.nearby_container(battle.lead.position).get("id")==box.id,"旧边界不得阻挡互动")
     box.position = saved
     start(Vector2(240,180))
     battle.space.walls.append(Rect2(248,160,4,60))
@@ -196,12 +206,10 @@ func route(side: bool) -> void:
                         break
                     service.interact(battle.lead.position)
                     frames(60)
-    var encountered: Array = run.groups.duplicate()
-    encountered.sort()
-    check(encountered == (["A","B","C","D"] if side else ["A","B","C"]),"路线交战组 "+str(run.groups))
+    check(not run.contacts.is_empty() and run.contacts.all(func(id):return battle.actors.has(id)),"个体接敌记录")
     if side:
         check(dog.defeated and "growl" in battle.sounds and run.temporary_inventory.get("electronic_part") == 2,"侧门低吼与拾取")
-    print("route side=",side," seconds=",battle.clock," groups=",run.groups," hp=",run.player_health)
+    print("route side=",side," seconds=",battle.clock," contacts=",run.contacts," hp=",run.player_health)
     check(run.objective_item_obtained and service.extract().ok and not service.extract().ok,"原路撤回与结算")
 
 func perception() -> void:
@@ -219,11 +227,11 @@ func perception() -> void:
     var helper: Dictionary = battle.add_actor("ren","crew",Vector2(205,180),90)
     var turret: Dictionary = battle.add_actor("turret","turret",Vector2(205,160),30,"mai")
     frames(17)
-    check(gun.warning and gun.target == "lead","枪手未进入预警")
+    check(gun.warning and gun.target == "lead_lan","枪手未进入预警")
     battle.switch_to(helper.id)
     battle.launch(turret,turret.position.direction_to(gun.position),300,5,864)
     frames(20)
-    check(gun.target == "lead" and gun.health == 55,"切人或受击转移预警")
+    check(gun.target == "lead_lan" and gun.health == 55,"切人或受击转移预警")
     frames(66)
     check(gun.target == "turret" and gun.warning and gun.elapsed < 0.2,"炮台仇恨未生效 "+str([gun.mode,gun.target,gun.elapsed]))
     turret.defeated = true
@@ -234,20 +242,19 @@ func perception() -> void:
     start()
     battle.add_actor("ren","crew",Vector2(535,130),90)
     battle.switch_to("ren")
-    check(run.groups.is_empty(),"切换动作直接激活邻区")
+    check(run.contacts.is_empty(),"切换动作直接激活邻区")
     frames(2)
-    check("B" in run.groups,"切换后未进行正常视觉感知")
+    check(not run.contacts.is_empty(),"切换后未进行正常视觉感知")
 
 func pursuit_and_sound() -> void:
     start(Vector2(432,130))
     gun.position = Vector2(398,130)
     gun.face = Vector2.LEFT
     frames(1)
-    check(gun.warning and gun.target == "lead" and gun.position.x == 398,"枪手背后贴脸跨界未举枪")
+    check(gun.warning and gun.target == "lead_lan" and gun.position.x == 398,"枪手背后贴脸跨界未举枪")
     frames(54)
     check(run.player_health == 90,"近距离跨区射击没有判伤")
     start(Vector2(432,130))
-    battle.activate("A")
     gun.position = Vector2(398,130)
     for mode in ["return","retreat"]:
         gun.mode = mode
@@ -256,7 +263,7 @@ func pursuit_and_sound() -> void:
         gun.rest = 1.0
         gun.retreat = gun.home
         frames(1)
-        check(gun.warning and gun.target == "lead",mode+" 未响应近身玩家")
+        check(gun.warning and gun.target == "lead_lan",mode+" 未响应近身玩家")
     start(Vector2(578,150))
     frames(42)
     check(dog.position.x < 640 and dog.warning,"猎犬追击被侧门边界截停")
@@ -287,7 +294,6 @@ func pursuit_and_sound() -> void:
     check(service.interact(battle.lead.position).ok and gun.mode == "alert","搜箱未产生可听声源")
     start(Vector2(110,270))
     gun.position = Vector2(173,270)
-    battle.activate("A")
     battle.noise(battle.lead.position)
     frames(70)
     check(not battle.space.safe(gun.position) and run.player_health == 100 and not gun.warning,"追击闯入车门保护区")
@@ -341,6 +347,8 @@ func corpse_loot() -> void:
     var scrap: int = state.inventory.scrap
     service.fail_exploration()
     check(state.inventory.scrap == scrap and state.last_exploration_result.report.lost.scrap == 1,"倒地错误保留搜身物资")
+    for id in service.crew.roster():
+        service.crew.treat(id,true)
     service.start_exploration("old_yard")
     check(state.exploration.drops[dog.id].searched,"倒地重进刷新尸体")
     service.extract()
@@ -383,7 +391,7 @@ func ballistics() -> void:
     var ally: Dictionary = battle.add_actor("ally","crew",battle.lead.position,90)
     battle.launch(ally,Vector2.RIGHT,300,12,864)
     battle.enter(Vector2(422,130))
-    check(battle.advance(1).is_empty(),"队友越区激活后补判")
+    check(battle.advance(1).size()==1 and run.enemies[1].health==48,"在途友军弹丸应按实体碰撞")
     start(Vector2(400,130))
     run.enemies[1].position = Vector2(460,130)
     service.fire(battle.lead.position,Vector2(500,130))
@@ -395,7 +403,7 @@ func ballistics() -> void:
     battle.launch(turret,Vector2.RIGHT,300,60,864)
     battle.launch(battle.lead,Vector2.RIGHT,300,60,864)
     battle.advance(0.5)
-    check(run.drops.size() == 1 and run.drops[gun.id].owner == "mai" and run.cleared_groups == ["A"] and run.defeated_enemies.size()==1,"同帧重复击杀或错误归属")
+    check(run.drops.size() == 1 and run.drops[gun.id].owner == "mai" and run.defeated_enemies.size()==1,"同帧重复击杀或错误归属")
     start(Vector2(200,130))
     gun.position = Vector2(270,130)
     gun.armor = 0.2
@@ -536,7 +544,7 @@ func config_checks() -> void:
         check(not issues.is_empty(),"视野配置无效值未拒绝 "+change[1])
         change[0][change[1]] = original
     var m: Dictionary = db.get_document("explorations").maps.old_yard
-    for pair in [[m.enemies[0],"position",{"x":320,"y":260}],[m.enemies[0],"group","D"],[m.solids[0],"id","lead"],[m.encounter_groups[1],"rect",[200,70,640,511]],[db.get_document("enemy_behaviors").types.hound,"lock",1.2],[m.spawn_slots[1],"x",500],[m.containers[0],"position",{"x":321,"y":270}]]:
+    for pair in [[m.enemies[0],"position",{"x":320,"y":260}],[m.solids[0],"id","lead"],[db.get_document("enemy_behaviors").types.hound,"lock",1.2],[m.spawn_slots[1],"x",500],[m.containers[0],"position",{"x":321,"y":270}]]:
         var prior = pair[0][pair[1]]
         pair[0][pair[1]] = pair[2]
         var errors := []

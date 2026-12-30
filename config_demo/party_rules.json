@@ -1,0 +1,8 @@
+{
+  "version":1, "carry_ammo":36, "carry_med":1, "capacity_g":5000, "reserve":6,
+  "burst":3, "burst_pause":0.4, "follow_m":1.5, "defend_m":2, "side_m":1,
+  "catch_m":5, "release_m":2.5, "catch_speed":1.15, "stuck_s":2, "focus_s":2,
+  "low_hp":0.3, "rescue_m":1.5, "assist_m":3, "rescue_s":2, "revives":1,
+  "revive_hp":0.25, "immune_s":1, "medicine_s":1, "medicine_hp":40,
+  "bandage_hp":0.3, "injury_speed":0.9, "light_cost":1, "heavy_cost":2
+}

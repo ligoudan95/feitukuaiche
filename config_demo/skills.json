@@ -1,0 +1,7 @@
+{
+  "version":1,
+  "cover_signal":{"label":"掩护信号","target":"self","radius":4,"armor":0.25,"duration":4},
+  "deploy_turret":{"label":"临时炮台","target":"ground","range":4,"cast":0.6,"hp":35,"duration":10,"reach":8,"damage":6,"interval":0.8,"shots":10},
+  "mark_targets":{"label":"目标标记","target":"enemy","range":12,"duration":6,"memory":2},
+  "field_heal":{"label":"战地急救","target":"ground","range":5,"radius":3,"hp":24,"charges":2}
+}

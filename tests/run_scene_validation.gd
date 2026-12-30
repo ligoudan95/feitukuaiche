@@ -121,7 +121,7 @@ func _run() -> void:
             if raider.warning:
                 break
             level._physics_process(1.0/60)
-        _check(raider.warning and level.under_attack and App.game_state.exploration.player_health == 100, "预警时提前伤害")
+        _check(raider.warning and level.under_attack and App.game_state.exploration.player_health == 120, "预警时提前伤害")
         level.player_position = Vector2(level.map_config.spawn.x, level.map_config.spawn.y)
         level._physics_process(1.0/60)
         _check(not raider.warning and raider.mode == "return", "离开范围未取消预警")
@@ -136,13 +136,15 @@ func _run() -> void:
         level._update_interaction_hint()
         _check(level.objective_label.text.contains("西侧入口") and level.result_label.text.contains("铁路图纸"), "未提示入包与撤离")
         _check(App.game_state.exploration.objective_item_obtained, "维修棚互动失败")
+        _key(KEY_Q)
+        _key(KEY_Q,false)
         level.battle.lead.health = 50
         App.game_state.exploration.player_health = 50
         var exit: Dictionary = level.map_config.extraction
         level.player_position = Vector2(exit.x, exit.y)
         await _return_checks(level, saves)
     _check(scene_tree.current_scene != null and scene_tree.current_scene.scene_file_path == "res://scenes/Main.tscn", "探索场景无法返回火车界面")
-    _check(App.game_state.player_health == 75, "苏的治疗没有写入")
+    _check(App.game_state.crew.lead_lan.health == 75, "苏的治疗没有写入")
     await _summary_checks(saves)
     _check(App.game_state.inventory.credit == 420, "旧货场奖励错误")
     await _press("查看工坊")
@@ -222,6 +224,9 @@ func _run() -> void:
         level._try_interact()
         for i in 60:
             level._physics_process(1.0/60)
+        for helper in level.squad.team.slice(1):
+            helper.defeated=true
+            helper.health=0
         level.battle.lead.health = 1
         App.game_state.exploration.player_health = 1
         var enemy: Dictionary = level.enemies[0]
@@ -235,10 +240,11 @@ func _run() -> void:
         await scene_tree.process_frame
         await scene_tree.process_frame
     _check(scene_tree.current_scene != null and scene_tree.current_scene.scene_file_path == "res://scenes/Main.tscn" and App.game_state.get("last_exploration_result", {}).get("status") == "failed", "倒地没有返回火车")
-    _check(App.game_state.inventory.railway_map == 1 and App.game_state.inventory.mechanical_part == 4, "倒地保留物品异常")
-    _check(scene_tree.current_scene.page == "summary" and App.game_state.last_exploration_result.report.lost.mechanical_part == 4, "倒地摘要未列出遗失物资")
-    await _press("继续找零件")
-    _check(scene_tree.current_scene.page == "prepare" and scene_tree.current_scene.prepared.has_objective, "倒地后继续搜刮目标有误")
+    _check(App.game_state.inventory.railway_map == 1 and App.game_state.inventory.mechanical_part == 8, "倒地保留物品异常")
+    _check(scene_tree.current_scene.page == "summary" and App.game_state.crew.lead_lan.injury=="heavy", "全倒后未重伤")
+    await _press("返回列车")
+    await _press("进入旧货场")
+    _check(scene_tree.current_scene.page == "prepare" and scene_tree.current_scene.prepared.has_objective and not scene_tree.current_scene.prepared.ok,"重伤仍可直接出发")
     await _press("取消下车")
     for id in ["shot", "hit", "loot", "warning", "install", "claim"]:
         _check(heard.has(id) and App.sounds.players[id].stream.data.size() > 0, "音效未触发 " + id)
@@ -324,6 +330,7 @@ func _settings_checks(saves: TestSave) -> void:
     panel.buttons.interact_1.pressed.emit()
     _pad(JOY_BUTTON_X, true)
     _pad(JOY_BUTTON_X, false)
+    await _press("交换按键")
     panel.fields.find_child("master", true, false).value = 0
     await _press("应用并保存")
     var restored := App.ControlSettings.new(App.controls.config, App.controls.path)
@@ -408,7 +415,8 @@ func _title_checks(saves: TestSave) -> void:
         await _escape()
         _check(App.game_state.is_empty() and FileAccess.get_file_as_string(saves.path) == json, "取消覆盖修改旧档 " + fixture)
         await _press("继续游戏")
-        _check(App.game_state == JSON.parse_string(json).state, "M5 读档状态差异 " + fixture)
+        var old:Dictionary=JSON.parse_string(json).state
+        _check(App.game_state.inventory==old.inventory and App.game_state.active_companions==old.active_companions and App.game_state.train==old.train and App.game_state.quests==old.quests and App.game_state.content_version==3 and App.game_state.gear.size()==4, "M5 读档状态差异 " + fixture)
         match fixture:
             "new":
                 _check(_find_button(scene_tree.current_scene, "前往旧货场") != null, "初始档缺少旧货场")
@@ -486,6 +494,7 @@ func _title_checks(saves: TestSave) -> void:
 func _limited_trip_checks(main, saves: TestSave) -> void:
     var limited: Dictionary = App.game_state.duplicate(true)
     limited.active_companions = ["scout_ren"]
+    limited.pending_travel.party=limited.active_companions.duplicate()
     limited.inventory.mechanical_part = 0
     limited.train.fuel_amount = 2
     _check(saves.save_state(limited).ok, "断轨缺口样本保存失败")
@@ -507,7 +516,7 @@ func _limited_trip_checks(main, saves: TestSave) -> void:
     _check(stored.train.fuel_amount == 2 and stored.travel_history.size() == 1 and stored.travel_history[0].option_id == "search_parts", "断轨续玩重复扣费或记录错误")
     _check(is_equal_approx(stored.train.cars[0].condition, 0.95) and stored.pending_travel.is_empty(), "重复请求导致重复损伤")
     await _press("进入旧货场")
-    _check(_find_button(main, "确认下车").disabled and main.prepared.error.contains("麦"), "缺麦仍可下车或缺少原因")
+    _check(_find_button(main, "确认下车").disabled and main.prepared.error.contains("补齐"), "旧档单同行需先补齐")
     await _press("调整出战队伍")
     await _press("休整中  ·  麦")
     await _press("返回下车准备")
@@ -859,6 +868,8 @@ func _pause_checks(saves: TestSave) -> void:
     await _escape()
     level.view.update_sight(0.5,false)
     _check(not silhouette.visible,"淡出后仍显示敌人")
+    _key(KEY_E)
+    _key(KEY_E,false)
     level.player_position = Vector2(220,130)
     _key(KEY_D)
     _left_click_event(level.to_global(level.player_position + Vector2.DOWN * 100), true)
@@ -948,6 +959,7 @@ func _controller_checks(level) -> void:
     _pad(JOY_BUTTON_A, false)
     _check(run.objective_item_obtained, "手柄 A 未开箱")
     level.player_position = Vector2(level.map_config.extraction.x, level.map_config.extraction.y)
+    level.squad.silent=false
     _axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
     _pad(JOY_BUTTON_Y, true)
     _axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
@@ -964,16 +976,19 @@ func _controller_checks(level) -> void:
     await scene_tree.process_frame
     _check(level.player_position.x > pos.x and level.mouse_position.y > level.player_position.y, "双摇杆移动瞄准失败")
     for i in 100:
-        if run.fire_cooldown <= 0:
+        if level.battle.lead.gun_cd <= 0:
             break
         await scene_tree.process_frame
+    _check(level.battle.lead.id=="engineer_mai","主控应为麦")
+    level.player_position=level.battle.space.door
     var ammo: int = App.game_state.inventory.ammo
+    var loaded:int=level.battle.lead.mag.size()
     _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
     _check(not level.trigger_held and App.game_state.inventory.ammo == ammo, "车门圈内 RT 误射")
     _axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
     level.player_position = Vector2(230,160)
     _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
-    _check(level.trigger_held and App.game_state.inventory.ammo == ammo - 1, "RT 未开火")
+    _check(level.trigger_held and App.game_state.inventory.ammo == ammo and level.battle.lead.mag.size()==loaded-1, "RT 未开火")
     await _escape()
     await _press("设置")
     await _press("恢复默认")
@@ -1053,6 +1068,10 @@ func _left_click_event(point: Vector2, pressed: bool) -> void:
 
 func _shooting_checks(level, raider: Dictionary) -> void:
     var ammo: int = App.inventory_service.get_amount("ammo")
+    level.squad.silent=true
+    _key(KEY_E)
+    _key(KEY_E,false)
+    _check(level.battle.lead.id=="engineer_mai","未切换至冲锋枪")
     var health: int = raider.health
     var target := Vector2(378,130)
     raider.position = target
@@ -1086,7 +1105,7 @@ func _shooting_checks(level, raider: Dictionary) -> void:
     _check(level.flash_time > 0.0, "缺少枪口反馈")
     _left_click_event(level.to_global(target), false)
     await scene_tree.process_frame
-    _check(App.inventory_service.get_amount("ammo") == ammo - 1, "左键点射未扣一发弹药")
+    _check(App.inventory_service.get_amount("ammo") == ammo and run.ammo_spent==1, "左键点射未扣一发弹药")
     _check(raider.health == health and run.get("projectiles", []).size() == 1, "缺少飞行子弹，或开枪瞬间已扣血")
     if run.get("projectiles", []).is_empty():
         return
@@ -1110,14 +1129,14 @@ func _shooting_checks(level, raider: Dictionary) -> void:
         if run.projectiles.size() == 2:
             break
         await scene_tree.physics_frame
-    _check(run.projectiles.size() == 2 and App.inventory_service.get_amount("ammo") == ammo - 3, "按住左键未按射速连发")
+    _check(run.projectiles.size() == 2 and App.inventory_service.get_amount("ammo") == ammo and run.ammo_spent==3, "按住左键未按射速连发")
     _left_click_event(away, false)
     for frame in 120:
         if run.projectiles.is_empty():
             break
         await scene_tree.physics_frame
-    _check(run.projectiles.is_empty() and raider.health == health - 12 and App.inventory_service.get_amount("ammo") == ammo - 3, "松开后继续开火或空射命中")
+    _check(run.projectiles.is_empty() and raider.health == health - 12 and App.inventory_service.get_amount("ammo") == ammo and run.ammo_spent==3, "松开后继续开火或空射命中")
     var button: Vector2 = level.extraction_button.get_global_rect().get_center()
     _left_click_event(button, true)
     _left_click_event(button, false)
-    _check(App.inventory_service.get_amount("ammo") == ammo - 3 and not level.trigger_held, "点击撤离消耗弹药")
+    _check(App.inventory_service.get_amount("ammo") == ammo and run.ammo_spent==3 and not level.trigger_held, "点击撤离消耗弹药")

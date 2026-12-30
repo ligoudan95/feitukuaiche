@@ -1,9 +1,11 @@
 extends RefCounted
 
-const SAVE_PATH := "user://demo_save.json"
-const TEMP_PATH := "user://demo_save.tmp"
-const BACKUP_PATH := "user://demo_save.backup.json"
-const SAVE_STRUCTURE_VERSION := 2
+const SAVE_PATH := "user://demo_m8.json"
+const TEMP_PATH := "user://demo_m8.tmp"
+const BACKUP_PATH := "user://demo_m8.backup.json"
+const SAVE_STRUCTURE_VERSION := 3
+const BUILD := "M8-1"
+const Crew=preload("res://scripts/core/crew_model.gd")
 const REPORT_VERSION := preload("res://scripts/core/exploration_service.gd").REPORT_VERSION
 var registry
 var path := SAVE_PATH
@@ -33,7 +35,7 @@ func save_state_to_paths(state: Dictionary, save_path: String, temp_path: String
     if not state.get("exploration", {}).is_empty():
         return {"ok": false, "error": "请先撤离再保存"}
     var payload := {
-        "save_structure_version": SAVE_STRUCTURE_VERSION,
+        "save_structure_version": SAVE_STRUCTURE_VERSION, "build": BUILD,
         "content_version": state.get("content_version"),
         "state": state
     }
@@ -70,7 +72,10 @@ func _copy_checked(source: String, target: String) -> bool:
     return DirAccess.rename_absolute(staged, target) == OK
 
 func load_state() -> Dictionary:
-    return load_state_from_paths(path, backup, temporary)
+    var result:=load_state_from_paths(path, backup, temporary)
+    if path==SAVE_PATH and not result.ok and not result.damaged:
+        result=load_state_from_paths("user://demo_save.json","user://demo_save.backup.json","user://demo_save.tmp")
+    return result
 
 func load_state_from_paths(save_path: String, backup_path: String, temp_path := "") -> Dictionary:
     var found := false
@@ -97,7 +102,7 @@ func _read(source: String) -> Dictionary:
         return {}
     var payload: Dictionary = parser.data
     var version: Variant = payload.get("save_structure_version")
-    if not payload.get("state") is Dictionary or (version != 1 and version != SAVE_STRUCTURE_VERSION):
+    if not payload.get("state") is Dictionary or (version!=1 and version!=2 and version!=SAVE_STRUCTURE_VERSION):
         return {}
     var loaded: Dictionary = payload.state
     if registry == null:
@@ -113,11 +118,43 @@ func _read(source: String) -> Dictionary:
         loaded.quests = defaults.quests
         loaded.unlocked_modules.erase(registry.get_row("maps", "red_relay").required_module_id)
         loaded.content_version = initial.content_version
-    elif payload.get("content_version") != initial.content_version or loaded.get("content_version") != initial.content_version:
+    elif version==2:
+        if loaded.get("content_version")!=2 or payload.get("content_version")!=2:
+            return {}
+        loaded.content_version=initial.content_version
+    elif payload.get("build")!=BUILD or payload.get("content_version") != initial.content_version or loaded.get("content_version") != initial.content_version:
         return {}
-    return loaded if valid_state(loaded) else {}
+    if version!=SAVE_STRUCTURE_VERSION:
+        if loaded.has("crew") or not loaded.get("pending_travel") is Dictionary or not _whole(loaded.get("travel_counter")) or not loaded.get("active_companions") is Array or not loaded.get("quests") is Dictionary or not loaded.quests.get("quest_departure") is Dictionary:
+            return {}
+        var old=loaded.get("player_health",registry.get_document("initial_state").party.max_health)
+        if not _whole(old) or old<=0 or old>registry.get_document("initial_state").party.max_health:
+            return {}
+        Crew.new(registry,loaded).initialize()
+        if loaded.get("current_node_id")=="old_yard" and loaded.get("cleared_exploration_maps") is Array and "old_yard" in loaded.cleared_exploration_maps and loaded.inventory.get("railway_map")==1:
+            # Old saves had no per-box receipts. Close all original rewards and
+            # expose only the outstanding quest quantity in the unlocked shelf.
+            var yard: Dictionary=registry.get_document("explorations").maps.old_yard
+            for box in yard.containers:
+                loaded.visit.opened.append(box.id)
+            if loaded.quests.quest_departure.get("status")=="active" and _whole(loaded.inventory.get("mechanical_part")):
+                for goal in registry.get_document("quests").quests.quest_departure.objectives:
+                    if goal.target_id=="mechanical_part" and loaded.inventory.mechanical_part<goal.amount:
+                        loaded.visit["legacy_parts"]=int(goal.amount-loaded.inventory.mechanical_part)
+                        loaded.visit.opened.erase("shelf_crate")
+    if not valid_state(loaded):
+        return {}
+    return loaded
 
 func valid_state(loaded: Dictionary) -> bool:
+    if not loaded.get("quests") is Dictionary or not loaded.quests.get("quest_departure") is Dictionary or not Crew.new(registry,loaded).valid():
+        return false
+    if not loaded.get("train") is Dictionary or not loaded.get("inventory") is Dictionary or not loaded.get("active_companions") is Array or not _whole(loaded.get("travel_counter")):
+        return false
+    if path!="user://m8_playtest.json" and (loaded.has("playtest_growth") or loaded.gear.values().any(func(g):return g.source=="test")):
+        return false
+    if loaded.has("playtest_growth") and not loaded.playtest_growth is bool:
+        return false
     if loaded.has("dialogue_log") and not preload("res://scripts/core/dialogue_service.gd").valid_log(loaded.dialogue_log, registry.get_document("feedback").dialogue):
         return false
     if not registry.party_error(loaded.get("active_companions")).is_empty() or not _valid_progress(loaded):
@@ -162,6 +199,8 @@ func valid_state(loaded: Dictionary) -> bool:
         return false
     var pending: Dictionary = loaded.pending_travel
     if not pending.is_empty():
+        if pending.get("party")!=loaded.active_companions:
+            return false
         if not pending.get("travel_id") is String or pending.travel_id.is_empty():
             return false
         var route: Dictionary = registry.get_document("routes").routes.get(pending.get("route_id"), {})
@@ -186,7 +225,7 @@ func valid_state(loaded: Dictionary) -> bool:
             return false
         if not _whole(report.get("ammo_spent")) or not _whole(report.get("health")) or not report.get("lost") is Dictionary:
             return false
-        if report.health <= 0 or report.health > registry.get_document("initial_state").party.max_health:
+        if report.health <= 0 or report.health > maxi(registry.get_document("initial_state").party.max_health,Crew.new(registry,loaded).maximum(Crew.LAN)):
             return false
         for id in report.lost:
             if last.resources.has(id) or not registry.get_table("resources").has(id) or not _whole(report.lost[id]):
@@ -249,6 +288,4 @@ func _valid_progress(loaded: Dictionary) -> bool:
         return false
     if not claimed and loaded.unlocked_nodes.has("red_relay"):
         return false
-    var maximum: int = int(registry.get_document("initial_state").party.max_health)
-    var health: Variant = loaded.get("player_health", maximum)
-    return _whole(health) and health > 0 and health <= maximum
+    return true

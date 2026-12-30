@@ -16,7 +16,6 @@ var clock := 0.0
 var engaged := false
 var tracks := {}
 var fallen := false
-var last_group := ""
 var heard_claws := false
 var sight_radius: float
 var stride_distance := 0.0
@@ -32,15 +31,15 @@ func _init(registry, state: Dictionary, number: int) -> void:
     rules = registry.get_document("combat_rules")
     ai = registry.get_document("enemy_behaviors")
     corpse_rewards = registry.get_document("loot_tables").corpses
-    run.merge({"groups":[], "cleared_groups":[], "drops":{}, "seen":[]})
-    lead = add_actor("lead", "crew", Space.point(level.spawn_slots[0]), run.player_health)
+    run.merge({"contacts":[], "drops":{}, "seen":[]})
+    lead = add_actor(run.get("leader","lead"), "crew", Space.point(level.spawn_slots[0]), run.player_health)
     for e in run.enemies:
         var row: Dictionary = registry.get_row("enemies", e.enemy_id)
         var p := Space.point(e.position)
         e.merge(add_actor(e.id, "enemy", p, e.health), true)
         actors[e.id] = e
         e.merge({"home":p, "row":row, "behavior":ai.types[e.enemy_id], "face":Vector2.LEFT,
-            "mode":"sleep", "target":"", "last":p, "cool":0.0, "think":0.0, "hold":0.0,
+            "mode":"guard", "target":"", "last":p, "cool":0.0, "think":0.0, "hold":0.0,
             "warning":false, "locked":false, "elapsed":0.0, "shown":false, "retreated":false,
             "alerted":false, "attack_range":float(row.attack_range_meters)*settings.pixels_per_meter,
             "stuck":0.0, "retries":0, "moving":false, "rest":0.0, "threat":{}})
@@ -59,14 +58,6 @@ func hostile(a: Dictionary, b: Dictionary) -> bool:
 func sees(p: Vector2) -> bool:
     return lead.position.distance_squared_to(p) <= sight_radius*sight_radius and space.obstruction(lead.position,p) == INF
 
-func activate(zone: String) -> void:
-    if zone != "" and zone not in run.groups:
-        run.groups.append(zone)
-        for e in run.enemies:
-            if e.group == zone and not e.defeated:
-                e.mode = "guard"
-                e.think = 0.0
-
 func register_body(e: Dictionary, source: String, owner: String, searched := false) -> void:
     e.health = 0
     e.defeated = true
@@ -79,8 +70,6 @@ func register_body(e: Dictionary, source: String, owner: String, searched := fal
         "corpse":true,"searched":searched,"enemy_id":e.enemy_id,"face":e.face,
         "display_name":e.row.display_name+"尸体","requires_companion_id":"",
         "rewards":{} if searched else corpse_rewards[e.enemy_id].duplicate()}
-    if not run.enemies.any(func(other): return other.group == e.group and not other.defeated):
-        run.cleared_groups.append(e.group)
 
 func restore_bodies(record: Dictionary) -> void:
     for id in record:
@@ -99,10 +88,6 @@ func body_record() -> Dictionary:
 
 func enter(p: Vector2) -> void:
     lead.position = p
-    var zone := space.group(p)
-    if zone != last_group:
-        activate(zone)
-    last_group = zone
     if not heard_claws and p.distance_to(Space.point(level.claw_mark)) <= level.claw_mark.radius:
         sounds.append("growl")
         heard_claws = true
@@ -114,14 +99,13 @@ func switch_to(id: String) -> bool:
     if not actors.has(id) or actors[id].defeated or actors[id].kind != "crew":
         return false
     lead = actors[id]
-    last_group = space.group(lead.position)
     run.player_health = lead.health
     return true
 
 func blockers(unit: Dictionary) -> Array:
     var bodies := []
     for other in actors.values():
-        if not other.defeated and other.kind != "turret" and hostile(unit,other) and other.get("mode") != "sleep":
+        if not other.defeated and other.kind != "turret" and hostile(unit,other):
             bodies.append({"pos":other.position,"radius":other.radius})
     return bodies
 
@@ -168,22 +152,19 @@ func can_attack(unit: Dictionary) -> bool:
 func launch(unit: Dictionary, direction: Vector2, distance: float, damage: int, speed: float, pounce := false, angles := [0]) -> void:
     if not can_attack(unit) or direction.is_zero_approx():
         return
-    var group := space.group(unit.position)
-    # Restrict automatic friendly shots only. Hearing is resolved independently.
-    var direct: bool = unit.id == lead.id
+    # Target selection precedes launch. All bullets then use physical collisions.
     var legal := []
     for u in actors.values():
         if not hostile(unit,u) or u.defeated or space.safe(u.position):
             continue
-        if direct or unit.kind == "enemy" or (space.group(u.position) == group and group in run.groups):
-            legal.append(u.id)
+        legal.append(u.id)
     legal.sort()
     serial += 1
     var totals := {}
     for i in angles.size():
         var shot := {"position":unit.position, "direction":direction.normalized().rotated(deg_to_rad(angles[i])),
             "source":unit.id, "owner":unit.owner, "origin":unit.position, "entry":entry, "sequence":serial,
-            "pellet":i, "legal":legal, "direct":direct, "speed":speed, "remaining":distance, "totals":totals,
+            "pellet":i, "legal":legal, "speed":speed, "remaining":distance, "totals":totals,
             "power":unit.get("power",1.0), "pounce":pounce,
             "damage":floori(float(damage)/angles.size()) + int(i < damage % angles.size())}
         run.projectiles.append(shot)
@@ -196,7 +177,7 @@ func noise(pos: Vector2, meters := -1.0) -> void:
         return
     var radius: float = (ai.noise_m if meters < 0 else meters)*settings.pixels_per_meter
     for e in run.enemies:
-        if e.defeated or e.stunned or e.mode not in ["sleep","guard","return","search","alert","chase"]:
+        if e.defeated or e.stunned or e.mode not in ["guard","return","search","alert","chase"]:
             continue
         if e.mode == "chase" and visible(e,actors.get(e.target,{}),false):
             continue
@@ -204,7 +185,6 @@ func noise(pos: Vector2, meters := -1.0) -> void:
         if space.obstruction(e.position,pos) < INF:
             reach *= ai.occluded_noise
         if e.position.distance_to(pos) <= reach:
-            activate(e.group)
             alert(e,pos)
 
 func alert(e: Dictionary, pos: Vector2) -> void:
@@ -214,27 +194,15 @@ func alert(e: Dictionary, pos: Vector2) -> void:
         e.mode = "alert"
         e.target = ""
         e.think = ai.sense_seconds
-    if not e.alerted:
-        e.alerted = true
-        for ally in run.enemies:
-            if ally.group == e.group and ally.mode == "guard":
-                ally.last = pos
-                ally.mode = "alert"
-                ally.alerted = true
-                ally.think = ai.sense_seconds
-                ally.search = ai.search_seconds
+    e.alerted = true
 
 func hurt(target: Dictionary, shot: Dictionary) -> Dictionary:
     var source: Dictionary = actors[shot.source]
     if target.defeated or not hostile(source,target) or space.safe(target.position) or strength(target,"protection") > 0:
         return {}
-    if target.get("mode") == "sleep":
-        if not shot.direct:
-            return {}
-        activate(target.group)
     if not shot.totals.has(target.id):
         var kept: float = (1.0-target.armor)*(1.0-target.cover)*(1.0-strength(target,"cover"))
-        var scale: float = maxf(1.0-rules.reduction_cap,kept)*(1.0+strength(target,"mark"))*shot.power*rules.difficulty
+        var scale: float = maxf(1.0-rules.reduction_cap,kept)*shot.power*rules.difficulty
         shot.totals[target.id] = {"scale":scale,"raw":0,"paid":0}
     var sum: Dictionary = shot.totals[target.id]
     sum.raw += shot.damage
@@ -300,8 +268,9 @@ func _earlier(a: Dictionary, b: Dictionary) -> bool:
 func advance(dt: float) -> Array[Dictionary]:
     var hits: Array[Dictionary] = []
     clock += dt
-    run.fire_cooldown = maxf(0,run.fire_cooldown-dt)
     for unit in actors.values():
+        if unit.has("gun_cd") and unit.kind=="crew":
+            unit.gun_cd=maxf(0,unit.gun_cd-dt)
         unit.flash = maxf(0,unit.flash-dt)
         for key in unit.effects.keys():
             unit.effects[key].time -= dt
@@ -339,8 +308,10 @@ func advance(dt: float) -> Array[Dictionary]:
             run.projectiles.append(shot)
     if lead.defeated:
         fallen = true
-        for id in actors:
-            if switch_to(id):
+        var seats: Array=actors.keys().filter(func(id):return actors[id].kind=="crew")
+        var current:=seats.find(lead.id)
+        for step in range(1,seats.size()+1):
+            if switch_to(seats[(current+step)%seats.size()]):
                 fallen = false
                 break
     return hits
@@ -448,14 +419,6 @@ func wind_up(e: Dictionary, dt: float) -> void:
 func think(e: Dictionary, dt: float) -> void:
     if e.defeated:
         return
-    if e.mode == "sleep":
-        e.think -= dt
-        if e.think > 0 and e.position.distance_to(lead.position) > ai.near_m*settings.pixels_per_meter:
-            return
-        e.think = ai.sense_seconds
-        if not visible(e,lead):
-            return
-        activate(e.group)
     e.moving = false
     e.cool = maxf(0,e.cool-dt)
     e.hold = maxf(0,e.hold-dt)
@@ -541,8 +504,10 @@ func update_ai(dt: float) -> void:
     for e in run.enemies:
         think(e,dt)
         if e.mode in ["alert","chase","warn","pounce","retreat","recover","search"]:
-            tracks[e.group] = true
+            tracks[e.id] = true
+            if e.id not in run.contacts:
+                run.contacts.append(e.id)
     engaged = not tracks.is_empty() or run.projectiles.any(func(s): return actors[s.source].kind == "enemy")
 
 func risk() -> int:
-    return mini(3,int(level.risk_zones.get(last_group,0)) + int(tracks.size() > 1))
+    return mini(3,tracks.size())

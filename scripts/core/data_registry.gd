@@ -1,8 +1,8 @@
 extends RefCounted
 
 const CONFIG_ROOT := "res://config_demo/"
-const CSV_FILES := ["resources", "train_car_types", "train_modules", "companions", "weapons", "enemies", "maps"]
-const JSON_FILES := ["initial_state", "loot_tables", "quests", "events", "routes", "explorations", "input_actions", "debug", "feedback", "combat_rules", "enemy_behaviors", "presentation"]
+const CSV_FILES := ["protagonists", "equipment", "resources", "train_car_types", "train_modules", "companions", "weapons", "enemies", "maps"]
+const JSON_FILES := ["party_rules", "skills", "specialties", "initial_state", "loot_tables", "quests", "events", "routes", "explorations", "input_actions", "debug", "feedback", "combat_rules", "enemy_behaviors", "presentation"]
 
 var tables: Dictionary = {}
 var documents: Dictionary = {}
@@ -23,6 +23,8 @@ func load_all() -> bool:
     _validate_controls()
     if errors.is_empty():
         preload("res://scripts/core/yard_validation.gd").new().validate(self, errors)
+    if errors.is_empty():
+        preload("res://scripts/core/crew_model.gd").validate_config(self,errors)
     return errors.is_empty()
 
 func get_row(table_name: String, row_id: String) -> Dictionary:
@@ -252,12 +254,12 @@ func _positive_integer(value: Variant) -> bool:
 func _validate_m4_contract() -> void:
     var doc := get_document("initial_state")
     var initial: Dictionary = doc.get("state", {})
-    if doc.get("version") != 2 or initial.get("content_version") != 2:
-        errors.append("initial_state.json.version / state.content_version expected 2")
+    if doc.get("version") != 3 or initial.get("content_version") != 3:
+        errors.append("initial_state.json.version / state.content_version expected 3")
     if get_document("quests").get("version") != 2:
         errors.append("quests.json.version expected 2")
-    if get_document("explorations").get("version") != 6:
-        errors.append("explorations.json.version expected 6")
+    if get_document("explorations").get("version") != 7:
+        errors.append("explorations.json.version expected 7")
     if not doc.get("party") is Dictionary:
         errors.append("initial_state.json.party missing or invalid")
         return
@@ -389,7 +391,7 @@ func describe_resources(items: Dictionary) -> String:
 func _validate_controls() -> void:
     var doc := get_document("input_actions")
     const Controls = preload("res://scripts/core/control_settings.gd")
-    if doc.get("version") != 3 or not doc.get("actions") is Dictionary or not doc.get("commands") is Dictionary or not doc.get("defaults") is Dictionary or not doc.get("limits") is Dictionary:
+    if doc.get("version") != 4 or not doc.get("actions") is Dictionary or not doc.get("commands") is Dictionary or not doc.get("defaults") is Dictionary or not doc.get("limits") is Dictionary:
         errors.append("input_actions.json version or sections invalid")
         return
     var limit: Variant = doc.limits.get("max_deadzone")
@@ -413,7 +415,7 @@ func _validate_controls() -> void:
     if doc.commands.size() != Controls.ORDERS.size():
         errors.append("input_actions.commands unknown action")
         return
-    var required := Controls.NAMES.keys() + ["aim", "pause", "command_modifier", "use_skill", "switch_companion_previous", "switch_companion_next"]
+    var required := Controls.NAMES.keys() + ["cancel_aim", "aim", "pause", "command_modifier", "use_skill", "switch_companion_previous", "switch_companion_next"]
     for id in required:
         var pair: Variant = doc.actions.get(id)
         var path := "input_actions.actions.%s" % id

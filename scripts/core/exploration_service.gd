@@ -4,7 +4,12 @@ const REPORT_VERSION := 1
 
 var party = preload("res://scripts/core/companion_service.gd").new()
 const Combat = preload("res://scripts/core/yard_combat.gd")
+const Crew=preload("res://scripts/core/crew_model.gd")
+const Squad=preload("res://scripts/core/squad.gd")
+var squad: Squad
+var crew: Crew
 var battle: Combat
+var selected_id:=""
 var sequence := 0
 var unlocking := ""
 var progress := 0.0
@@ -17,6 +22,7 @@ func setup(data_registry, inventory_service, game_state: Dictionary) -> void:
     inventory = inventory_service
     state = game_state
     party.setup(registry, state)
+    crew=party.model
 
 func get_config(map_id: String) -> Dictionary:
     return registry.get_document("explorations").get("maps", {}).get(map_id, {})
@@ -35,11 +41,10 @@ func check_entry(map_id: String) -> Dictionary:
     if not state.pending_travel.is_empty():
         return {"ok": false, "error": "请先完成旅行"}
     var has_objective: bool = inventory.get_amount(config.objective_resource_id) > 0
-    for container in config.containers:
-        if container.id == config.objective_container_id and not has_objective:
-            var required: String = container.get("requires_companion_id", "")
-            if not required.is_empty() and not state.active_companions.has(required):
-                return {"ok": false, "error": "维修棚上锁，请先让%s出战" % registry.get_row("companions", required).display_name}
+    if not crew.ready():
+        return {"ok":false,"error":"请补齐两名同行，三人均须可行动并持枪"}
+    if crew.weight(crew.carry())>crew.capacity():
+        return {"ok":false,"error":"请先减少携行量"}
     return {"ok": true, "has_objective": has_objective}
 
 func start_exploration(map_id: String) -> Dictionary:
@@ -47,6 +52,9 @@ func start_exploration(map_id: String) -> Dictionary:
     if not entry.ok:
         return entry
     var config := get_config(map_id)
+    if state.visit.id!=state.travel_counter:
+        crew.reset_visit()
+    selected_id=""
     var enemies: Array = []
     for enemy in config.get("enemies", []):
         var copy: Dictionary = enemy.duplicate(true)
@@ -59,18 +67,24 @@ func start_exploration(map_id: String) -> Dictionary:
         "map_id": map_id,
         "status": "active",
         "temporary_inventory": {},
-        "cleared_containers": [],
+        "cleared_containers":state.visit.opened.duplicate(),
         "defeated_enemies": [],
         "objective_item_obtained": entry.has_objective,
-        "player_health": state.player_health,
+        "leader":Crew.LAN, "player_health": state.crew[Crew.LAN].health,
         "ammo_spent": 0,
         "enemies": enemies,
         "projectiles": [],
-        "fire_cooldown": 0.0,
         "started_at_node": map_id
     }
     sequence += 1
     battle = Combat.new(registry, state.exploration, sequence)
+    if state.visit.has("legacy_parts"):
+        battle.level=battle.level.duplicate(true)
+        for box in battle.level.containers:
+            if box.id=="shelf_crate":
+                box.rewards={"mechanical_part":state.visit.legacy_parts}
+                box.display_name="货架箱 · 旧档缺件补给"
+    squad=Squad.new(crew,battle)
     var record: Dictionary = state.get("yard_corpses",{})
     if record.get("map_id") == map_id and record.get("travel") == state.travel_counter:
         battle.restore_bodies(record.bodies)
@@ -82,47 +96,44 @@ func get_exploration_state() -> Dictionary:
     return state.get("exploration", {})
 
 func get_container(container_id: String) -> Dictionary:
-    var config: Dictionary = get_config(String(state.get("exploration", {}).get("map_id", "")))
+    var config: Dictionary = battle.level if is_active() else {}
     for container in config.get("containers", []):
         if container.get("id", "") == container_id:
             return container
     return {}
 
+func candidates(pos: Vector2) -> Array:
+    var boxes: Array=[]
+    for box in battle.level.containers+battle.run.drops.values():
+        if box.id in battle.run.cleared_containers or box.get("searched",false):
+            continue
+        var p: Vector2=box.position if box.get("corpse",false) else Vector2(box.position.x,box.position.y)
+        if pos.distance_to(p)<=battle.settings.interaction_radius and battle.space.obstruction(pos,p)==INF:
+            boxes.append({"id":box.id,"distance":pos.distance_to(p),"box":box,"priority":0 if box.id==battle.level.objective_container_id else (2 if box.get("corpse",false) else 1)})
+    boxes.sort_custom(func(a,b):return a.priority<b.priority if a.priority!=b.priority else (a.distance<b.distance if a.distance!=b.distance else a.id<b.id))
+    return boxes
+
+func cycle_target() -> void:
+    var choices:=candidates(battle.lead.position)
+    var ids:=choices.map(func(c):return c.id)
+    if not squad.fallen_near(battle.lead,crew.rules.rescue_m).is_empty():
+        ids.push_front("")
+    if not ids.is_empty():
+        selected_id=ids[(maxi(0,ids.find(selected_id))+1)%ids.size()]
+
 func nearby_container(position: Vector2) -> Dictionary:
     if not is_active():
         return {}
-    var selected := {}
-    var limit: float = registry.get_document("explorations").settings.interaction_radius
-    var config := get_config(state.exploration.map_id)
-    var best := INF
-    var priority := false
-    for box in config.containers:
-        if box.id in state.exploration.cleared_containers:
-            continue
-        var center := Vector2(box.position.x,box.position.y)
-        if battle.space.group(position) != battle.space.group(center) or battle.space.obstruction(position,center) < INF:
-            continue
-        var distance := position.distance_to(center)
-        var objective: bool = not state.exploration.objective_item_obtained and box.id == config.objective_container_id
-        if distance > limit or (priority and not objective):
-            continue
-        if not selected.is_empty() and priority == objective and (distance > best or (distance == best and box.id >= selected.id)):
-            continue
-        priority = objective
-        best = distance
-        selected = box
-    if priority:
-        return selected
-    for body in state.exploration.drops.values():
-        if body.searched or battle.space.obstruction(position,body.position) < INF:
-            continue
-        var distance := position.distance_to(body.position)
-        if distance <= limit and distance < best:
-            selected = body
-            best = distance
-    return selected
+    var options:=candidates(position)
+    for choice in options:
+        if choice.id==selected_id:
+            return choice.box
+    selected_id=""
+    return {} if options.is_empty() else options[0].box
 
 func cancel_unlock() -> void:
+    if squad!=null:
+        squad.manual_busy=false
     unlocking = ""
     progress = 0.0
 
@@ -131,20 +142,25 @@ func interact(pos: Vector2) -> Dictionary:
     if not is_active() or pos != battle.lead.position or battle.lead.defeated:
         return {"ok":false,"error":"当前无法搜刮"}
     var box := nearby_container(pos)
+    var patient:=squad.fallen_near(battle.lead,crew.rules.rescue_m)
+    if selected_id=="" and not patient.is_empty() and squad.rescue(battle.lead,patient):
+        return {"ok":true,"rescue":true}
+    if battle.lead.job!="" or squad.preview:
+        return {"ok":false,"error":"正在执行其他动作"}
     if box.is_empty():
         return {"ok":false,"error":"附近没有可搜刮的物资"}
     var corpse: bool = box.get("corpse",false)
-    if not corpse and battle.space.group(pos) not in battle.run.groups:
-        return {"ok":false,"error":"请先进入交战区"}
     for id in box.rewards:
         if id == battle.level.objective_resource_id and battle.run.objective_item_obtained:
             continue
         if not inventory.can_change(id,int(box.rewards[id]+battle.run.temporary_inventory.get(id,0))):
             return {"ok":false,"error":"%s 已达仓库上限，物资留在原处" % registry.get_row("resources",id).display_name}
     if box.requires_companion_id != "":
-        if box.requires_companion_id not in state.active_companions:
-            return {"ok":false,"error":"维修棚上锁，需要麦同行"}
+        if not crew.can_unlock(battle.actors):
+            return {"ok":false,"error":"救起麦或装备开锁器，也可先回车换人"}
         battle.noise(pos,battle.ai.search_noise_m)
+        squad.manual_busy=true
+        selected_id=box.id
         unlocking = box.id
         return {"ok":true,"pending":true}
     battle.noise(pos,battle.ai.search_noise_m)
@@ -153,7 +169,7 @@ func interact(pos: Vector2) -> Dictionary:
 func advance_unlock(dt: float) -> Dictionary:
     if unlocking.is_empty():
         return {}
-    if not is_active() or battle.fallen or battle.lead.hurt == battle.clock or nearby_container(battle.lead.position).get("id") != unlocking:
+    if not is_active() or battle.fallen or not crew.can_unlock(battle.actors) or battle.lead.hurt == battle.clock or nearby_container(battle.lead.position).get("id") != unlocking:
         cancel_unlock()
         return {"ok":false,"error":"开锁中断"}
     progress += dt / battle.settings.unlock_seconds
@@ -173,14 +189,18 @@ func _commit_container(container_id: String, corpse := false) -> Dictionary:
     if container.get("searched",false) or exploration.get("cleared_containers", []).has(container_id):
         return {"ok": false, "error": "搜刮点已经搜空"}
     var required_companion := String(container.get("requires_companion_id", ""))
-    if not required_companion.is_empty() and not state.get("active_companions", []).has(required_companion):
-        return {"ok": false, "error": "需要工程师在队伍中"}
+    if not required_companion.is_empty() and not crew.can_unlock(battle.actors):
+        return {"ok": false, "error": "开锁资格已失效"}
+    selected_id=""
     var temporary: Dictionary = exploration.get("temporary_inventory", {})
     var rewards: Dictionary = container.rewards.duplicate()
     var objective_id: String = get_config(exploration.map_id).objective_resource_id
     if exploration.objective_item_obtained:
         rewards.erase(objective_id)
+    if squad.weight()+crew.weight(rewards)>crew.capacity():
+        return {"ok":false,"error":"背包不足，物资保留在原处"}
     for resource_id in rewards:
+        squad.supply(resource_id,int(rewards[resource_id]),container_id)
         temporary[resource_id] = int(temporary.get(resource_id, 0)) + int(rewards[resource_id])
     exploration["temporary_inventory"] = temporary
     if corpse:
@@ -193,32 +213,14 @@ func _commit_container(container_id: String, corpse := false) -> Dictionary:
     return {"ok": true, "container_id": container_id, "rewards": rewards}
 
 func current_weapon() -> Dictionary:
-    var leader: Dictionary = registry.get_row("companions", state.active_companions[0])
-    return registry.get_row("weapons", leader.starting_weapon_id)
+    return battle.lead.gun if is_active() else crew.weapon(Crew.LAN)
 
-func fire(origin: Vector2, aim: Vector2) -> Dictionary:
-    if not is_active() or not origin.is_finite() or not aim.is_finite() or origin.is_equal_approx(aim):
-        return {"ok": false}
-    var run: Dictionary = state.exploration
+func fire(origin: Vector2,aim: Vector2) -> Dictionary:
+    if not is_active() or origin!=battle.lead.position or unlocking!="":
+        return {"ok":false}
     if battle.space.safe(origin):
         return {"ok":false,"error":"车门保护区内不能开火"}
-    if not battle.space.legal(origin,battle.lead.radius) or not unlocking.is_empty():
-        return {"ok":false}
-    if origin != battle.lead.position:
-        return {"ok":false}
-    if not battle.can_attack(battle.lead) or run.fire_cooldown > 0.000001:
-        return {"ok": false}
-    var weapon := current_weapon()
-    var settings: Dictionary = registry.get_document("explorations").settings
-    var paid: Dictionary = inventory.spend("ammo", int(weapon.ammo_cost_per_shot))
-    if not paid.ok:
-        return {"ok": false, "error": registry.label("no_ammo")}
-    run.ammo_spent += int(weapon.ammo_cost_per_shot)
-    run.fire_cooldown = float(weapon.fire_interval_seconds)
-    var angles: Array = battle.rules.spread.get(weapon.id,[0])
-    battle.launch(battle.lead,origin.direction_to(aim),float(weapon.range_meters)*settings.pixels_per_meter,
-        int(weapon.damage),settings.projectile_speed_mps*settings.pixels_per_meter,false,angles)
-    return {"ok":true}
+    return squad.fire(battle.lead,aim)
 
 func advance_projectiles(delta: float) -> Array[Dictionary]:
     if not is_active() or delta <= 0:
@@ -228,12 +230,20 @@ func advance_projectiles(delta: float) -> Array[Dictionary]:
 func step(motion: Vector2, dt: float) -> Dictionary:
     if not is_active() or dt <= 0:
         return {"hits":[],"interaction":{}}
+    var old: String=battle.lead.id
+    if motion.length_squared()>0:
+        squad.formation=motion.normalized()
     battle.move_lead(motion)
     var hits := advance_projectiles(dt)
     if battle.fallen:
         cancel_unlock()
         return fail_exploration()
+    if old!=battle.lead.id:
+        cancel_unlock()
+        squad.preview=false
+        selected_id=""
     battle.update_ai(dt)
+    squad.tick(dt)
     return {"hits":hits, "interaction":advance_unlock(dt)}
 
 func extract() -> Dictionary:
@@ -242,34 +252,41 @@ func extract() -> Dictionary:
     var exploration: Dictionary = state["exploration"]
     if battle.fallen or not battle.space.safe(battle.lead.position):
         return {"ok":false,"error":"请返回入口撤离"}
-    var deposited: Dictionary = exploration.temporary_inventory
-    var result: Dictionary = inventory.deposit(deposited)
-    if not result.ok:
-        return result
-    var recovery: Dictionary = party.recover(int(exploration.player_health))
-    _finish("extracted", deposited, recovery)
-    state.cleared_exploration_maps = state.get("cleared_exploration_maps", [])
-    if exploration.objective_item_obtained and not state.cleared_exploration_maps.has(exploration.map_id):
-        state.cleared_exploration_maps.append(exploration.map_id)
-    return {"ok": true, "resources": deposited, "recovery": recovery}
+    return _commit_run(false)
 
 func fail_exploration() -> Dictionary:
     if not is_active():
-        return {"ok": false, "error": "当前没有进行中的探索"}
-    var exploration: Dictionary = state.exploration
-    var kept := {}
-    var objective_id: String = get_config(exploration.map_id).objective_resource_id
-    if exploration.temporary_inventory.has(objective_id):
-        kept[objective_id] = exploration.temporary_inventory[objective_id]
-        var result: Dictionary = inventory.deposit(kept)
-        if not result.ok:
-            return result
-    state.player_health = int(party.rules.max_health)
-    _finish("failed", kept)
-    return {"ok": true, "status": "failed", "kept": kept}
+        return {"ok":false,"error":"探索已结算"}
+    return _commit_run(true)
 
-func _finish(status: String, kept: Dictionary, recovery := {}) -> void:
-    var run: Dictionary = state.exploration
+# Publish inventory and crew changes only after validating the entire transaction.
+func _commit_run(failed: bool) -> Dictionary:
+    var run:Dictionary=state.exploration
+    var status:="failed" if failed else "extracted"
+    var kept: Dictionary=run.temporary_inventory.duplicate()
+    if failed:
+        var objective: String=battle.level.objective_resource_id
+        kept={}
+        if run.temporary_inventory.has(objective):
+            kept[objective]=run.temporary_inventory[objective]
+        # Preserve needed parts until M9 adds partial losses and overflow selection.
+        if state.quests.quest_departure.status!="claimed" and run.temporary_inventory.has("mechanical_part"):
+            kept.mechanical_part=run.temporary_inventory.mechanical_part
+    var updated:Dictionary=state.inventory.duplicate()
+    for key in squad.used:
+        updated[key]-=squad.used[key]
+    for key in kept:
+        updated[key]+=kept[key]
+    for key in updated:
+        if updated[key]<0 or updated[key]>int(registry.get_row("resources",key).stack_limit):
+            return {"ok":false,"error":"库存已变动，请重新检查"}
+    state.inventory=updated
+    var summary:=squad.settle(failed)
+    var recovery:Dictionary=summary.recovery
+    if run.objective_item_obtained:
+        state.cleared_exploration_maps=state.get("cleared_exploration_maps",[])
+        if not state.cleared_exploration_maps.has(run.map_id):
+            state.cleared_exploration_maps.append(run.map_id)
     if not run.drops.is_empty():
         state.yard_corpses = {"version":1,"map_id":run.map_id,"travel":state.travel_counter,"bodies":battle.body_record()}
     var lost: Dictionary = run.temporary_inventory.duplicate()
@@ -278,11 +295,12 @@ func _finish(status: String, kept: Dictionary, recovery := {}) -> void:
     var result := {"status": status, "resources": kept.duplicate(),
         "objective_item_obtained": run.objective_item_obtained,
         "report": {"version": REPORT_VERSION, "map_id": run.map_id, "unread": true,
-            "ammo_spent": run.ammo_spent, "lost": lost, "health": state.player_health}}
+            "ammo_spent": run.ammo_spent, "lost": lost, "health":state.crew[Crew.LAN].health,"members":summary.stats,"settlement_id":run.run_id}}
     if not recovery.is_empty():
         result.recovery = recovery.duplicate()
     state.last_exploration_result = result
     state.exploration = {}
+    return {"ok":true,"status":status,"resources":kept,"recovery":recovery}
 
 func report_pending() -> bool:
     return state.get("last_exploration_result", {}).get("report", {}).get("unread", false)
@@ -296,12 +314,12 @@ func dismiss_report() -> bool:
 func preparation(map_id: String) -> Dictionary:
     var entry := check_entry(map_id)
     var weapon := current_weapon()
-    var ammo: int = inventory.get_amount("ammo")
+    var ammo: int = crew.carry().ammo
     return {"ok": entry.ok, "error": entry.get("error", ""), "map_id": map_id,
-        "members": state.active_companions.duplicate(), "weapon": weapon.display_name,
-        "ammo": ammo, "can_fire": ammo >= int(weapon.ammo_cost_per_shot),
-        "health": state.player_health, "max_health": party.rules.max_health,
-        "scout_hint": party.scout_hint(map_id), "has_objective": entry.get("has_objective", false)}
+        "members": state.active_companions.duplicate(), "weapon":weapon.get("display_name","未装备"),"layout":Squad.distribution(crew),"carry":crew.carry(),"unlock":crew.can_unlock(),"crew":state.crew.duplicate(true),
+        "ammo": ammo, "can_fire": ammo >= int(weapon.get("ammo_cost_per_shot",1)),
+        "health":state.crew[Crew.LAN].health,"max_health":crew.maximum(Crew.LAN),
+        "scout_hint": party.scout_hint(map_id), "has_objective":inventory.get_amount(get_config(map_id).get("objective_resource_id",""))>0}
 
 func missing_parts() -> int:
     if not is_active() or state.quests.quest_departure.status == "claimed":
@@ -317,6 +335,6 @@ func parts_source() -> String:
     for box in get_config(state.exploration.map_id).containers:
         if box.id in state.exploration.cleared_containers or box.rewards.get("mechanical_part", 0) <= 0:
             continue
-        if box.requires_companion_id.is_empty() or box.requires_companion_id in state.active_companions:
+        if box.requires_companion_id.is_empty() or crew.can_unlock(battle.actors):
             return box.display_name
     return ""

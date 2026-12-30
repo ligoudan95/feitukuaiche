@@ -1,11 +1,10 @@
 extends RefCounted
 
-# Enemies can cross encounter boundaries, but never the train's protected circle.
+# Enemies avoid the train's protected circle.
 const PURSUIT := "@pursuit"
 
 var bounds: Rect2
 var walls: Array[Rect2] = []
-var zones := {}
 var door: Vector2
 var radius: float
 var cell: int
@@ -24,22 +23,14 @@ func _init(level: Dictionary, settings: Dictionary) -> void:
     cell = settings.grid_px
     for item in level.solids:
         walls.append(rect(item.rect))
-    for zone in level.encounter_groups:
-        zones[zone.id] = rect(zone.rect)
-
-func group(p: Vector2) -> String:
-    for id in zones:
-        if zones[id].has_point(p):
-            return id
-    return ""
 
 func safe(p: Vector2) -> bool:
     return p.distance_squared_to(door) <= radius * radius
 
-func legal(p: Vector2, r: float, zone := "") -> bool:
+func legal(p: Vector2, r: float, policy := "") -> bool:
     if p != p.clamp(bounds.position, bounds.end):
         return false
-    if zone != "" and (safe(p) or (zone != PURSUIT and group(p) != zone)):
+    if policy == PURSUIT and safe(p):
         return false
     for w in walls:
         if w.grow(r).has_point(p):
@@ -76,35 +67,33 @@ func obstruction(a: Vector2, b: Vector2, r := 0.0, stop_at_door := false) -> flo
             first = minf(first, low)
     return first
 
-func limit(p: Vector2, zone := "") -> Vector2:
-    if zone != "" and zone != PURSUIT:
-        p = p.clamp(zones[zone].position, zones[zone].end - Vector2.ONE * 0.01)
+func limit(p: Vector2, _policy := "") -> Vector2:
     return p.clamp(bounds.position, bounds.end)
 
-func sweep(a: Vector2, motion: Vector2, r: float, zone := "", bodies: Array = []) -> Vector2:
-    var b := limit(a + motion, zone)
-    var t := obstruction(a, b, r, zone != "")
+func sweep(a: Vector2, motion: Vector2, r: float, policy := "", bodies: Array = []) -> Vector2:
+    var b := limit(a + motion, policy)
+    var t := obstruction(a, b, r, policy == PURSUIT)
     for body in bodies:
         var offset: Vector2 = body.pos - a
         if offset.dot(b - a) > 0:
             t = minf(t, circle(a, b, body.pos, r + body.radius))
     return b if t == INF else a.move_toward(b, maxf(0, a.distance_to(b) * t - 0.01))
 
-func slide(a: Vector2, motion: Vector2, r: float, zone := "", bodies: Array = []) -> Vector2:
-    var p := sweep(a, motion, r, zone, bodies)
+func slide(a: Vector2, motion: Vector2, r: float, policy := "", bodies: Array = []) -> Vector2:
+    var p := sweep(a, motion, r, policy, bodies)
     var left := motion - (p - a)
     if left.length_squared() < 0.0001:
         return p
     for body in bodies:
         var normal: Vector2 = body.pos.direction_to(p)
         if p.distance_to(body.pos) <= r + body.radius + 0.03 and left.dot(normal) < 0:
-            return sweep(p,left.slide(normal),r,zone,bodies)
-    var x := sweep(p, Vector2(left.x, 0), r, zone, bodies)
-    var y := sweep(p, Vector2(0, left.y), r, zone, bodies)
+            return sweep(p,left.slide(normal),r,policy,bodies)
+    var x := sweep(p, Vector2(left.x, 0), r, policy, bodies)
+    var y := sweep(p, Vector2(0, left.y), r, policy, bodies)
     return x if x.distance_squared_to(p) > y.distance_squared_to(p) else y
 
-func _grid(r: float, zone: String) -> AStarGrid2D:
-    var key := zone + str(r)
+func _grid(r: float, policy: String) -> AStarGrid2D:
+    var key := policy + str(r)
     if grids.has(key):
         return grids[key]
     var grid := AStarGrid2D.new()
@@ -118,7 +107,7 @@ func _grid(r: float, zone: String) -> AStarGrid2D:
     for x in grid.region.size.x:
         for y in grid.region.size.y:
             var id := Vector2i(x,y)
-            if not legal(grid.get_point_position(id), r + 0.01, zone):
+            if not legal(grid.get_point_position(id), r + 0.01, policy):
                 grid.set_point_solid(id)
     grids[key] = grid
     return grid
@@ -137,12 +126,12 @@ func _nearest(grid: AStarGrid2D, p: Vector2, r: float, avoid_door: bool) -> Vect
                     best = id
     return best
 
-func waypoint(a: Vector2, b: Vector2, r: float, zone := "") -> Vector2:
-    b = limit(b, zone)
-    var avoid_door := zone == PURSUIT
+func waypoint(a: Vector2, b: Vector2, r: float, policy := "") -> Vector2:
+    b = limit(b, policy)
+    var avoid_door := policy == PURSUIT
     if obstruction(a,b,r,avoid_door) == INF:
         return b
-    var grid := _grid(r, zone)
+    var grid := _grid(r, policy)
     var start := _nearest(grid,a,r,avoid_door)
     var end := _nearest(grid,b,r,avoid_door)
     if start.x < 0 or end.x < 0:
@@ -152,3 +141,20 @@ func waypoint(a: Vector2, b: Vector2, r: float, zone := "") -> Vector2:
         if obstruction(a,path[i],r,avoid_door) == INF:
             return path[i]
     return a
+
+func path_distance(a: Vector2,b: Vector2,r: float) -> float:
+    if obstruction(a,b,r)==INF:
+        return a.distance_to(b)
+    var grid:=_grid(r,"")
+    var first:=_nearest(grid,a,r,false)
+    var last:=_nearest(grid,b,r,false)
+    if first.x<0 or last.x<0:
+        return INF
+    var path:=grid.get_point_path(first,last)
+    if path.is_empty():
+        return INF
+    var total:=0.0
+    for p in path:
+        total+=a.distance_to(p)
+        a=p
+    return total+a.distance_to(b)

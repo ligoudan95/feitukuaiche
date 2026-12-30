@@ -3,7 +3,7 @@ extends RefCounted
 const VERSION := 2
 const MODES := {"windowed": "窗口", "borderless": "无边框", "fullscreen": "全屏"}
 const NAMES := {"move_up": "向上", "move_left": "向左", "move_down": "向下", "move_right": "向右",
-	"fire": "开火", "interact": "互动", "extract": "撤离"}
+	"fire": "开火", "interact": "互动", "extract": "撤离", "medicine":"用药", "reload":"装填", "cycle_target":"换目标"}
 const ORDERS := {"follow": "跟随", "defend": "防守", "focus_fire": "集火", "cease_fire": "停火"}
 const BUTTONS := {"JOY_BUTTON_A": JOY_BUTTON_A, "JOY_BUTTON_B": JOY_BUTTON_B,
 	"JOY_BUTTON_X": JOY_BUTTON_X, "JOY_BUTTON_Y": JOY_BUTTON_Y,
@@ -64,7 +64,7 @@ static func token_for(event: InputEvent) -> String:
 static func _allowed(action: String, slot: int, token: String) -> bool:
 	if slot == 0:
 		return (_key(token) != KEY_NONE and token != "ESCAPE") or MOUSE.has(token)
-	return action in ["interact", "extract", "fire"] and ((BUTTONS.has(token) and token not in ["JOY_BUTTON_START", "JOY_BUTTON_B"]) or token == "JOY_AXIS_TRIGGER_RIGHT")
+	return action in NAMES and not action.begins_with("move_") and ((BUTTONS.has(token) and token not in ["JOY_BUTTON_START", "JOY_BUTTON_B"]) or token == "JOY_AXIS_TRIGGER_RIGHT")
 
 func valid(data: Dictionary) -> bool:
 	if data.get("version") != VERSION or not data.get("bindings") is Dictionary or not data.get("reduce_flash") is bool:
@@ -133,6 +133,10 @@ func load_local() -> void:
 			for key in ["mode", "ui_scale", "subtitle_size"]:
 				loaded[key] = config.defaults[key]
 			loaded.version = VERSION
+		if loaded.get("bindings") is Dictionary:
+			for action in ["medicine","reload","cycle_target","cancel_aim"]:
+				if not loaded.bindings.has(action):
+					loaded.bindings[action] = config.actions[action].duplicate()
 		if valid(loaded):
 			values = loaded
 			return
@@ -203,7 +207,7 @@ func apply_bindings() -> void:
 func hint(text: String, pad: bool) -> String:
 	var labels := {}
 	var bindings: Dictionary = values.bindings
-	for action in ["interact", "extract", "aim", "fire"]:
+	for action in ["interact", "extract", "aim", "fire", "reload", "medicine", "cycle_target", "switch_companion_previous", "switch_companion_next", "use_skill", "cancel_aim"]:
 		labels[action] = caption(bindings[action][int(pad)])
 	labels.move = "左杆" if pad else " / ".join([caption(bindings.move_up[0]), caption(bindings.move_left[0]), caption(bindings.move_down[0]), caption(bindings.move_right[0])])
 	return text.format(labels)
