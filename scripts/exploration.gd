@@ -8,7 +8,9 @@ var player_position := Vector2.ZERO:
 	set(value):
 		player_position = value
 		if battle != null and value != battle.lead.position:
-			battle.enter(value)
+			App.exploration_service.command("observer",{"point":value})
+			battle.refresh()
+			if squad!=null:squad.refresh()
 var mouse_position := Vector2.ZERO
 var trigger_held := false
 var movement_keys := {"move_left": 0.0, "move_right": 0.0, "move_up": 0.0, "move_down": 0.0}
@@ -39,13 +41,13 @@ var settings: Dictionary
 var under_attack := false
 
 func _ready() -> void:
-	var exploration: Dictionary = App.exploration_service.get_exploration_state()
-	squad=App.exploration_service.squad
-	battle = App.exploration_service.battle
+	var exploration: Dictionary = App.exploration_service.get_exploration_state().duplicate(true)
+	squad=preload("res://scripts/core/squad_read_model.gd").new(App.exploration_service)
+	battle = preload("res://scripts/core/exploration_read_model.gd").new(App.exploration_service)
 	view = View.new(self,battle,App.data_registry.get_document("presentation"))
 	view.install_layers(App.data_registry.get_document("explorations").vision)
-	settings = App.data_registry.get_document("explorations").settings
-	map_config = App.exploration_service.get_config(exploration.get("map_id", "old_yard"))
+	settings = App.data_registry.get_document("explorations").settings.duplicate(true)
+	map_config = App.exploration_service.get_config(exploration.get("map_id", "old_yard")).duplicate(true)
 	player_position = _vector_from_dict(map_config.get("spawn", {"x": 110, "y": 270}))
 	enemies = exploration.get("enemies", [])
 	containers = map_config.get("containers", [])
@@ -65,11 +67,16 @@ func _physics_process(delta: float) -> void:
 	var stick := Vector2(stick_movement.move_right - stick_movement.move_left, stick_movement.move_down - stick_movement.move_up)
 	var movement := (keyboard + stick).limit_length()
 	var before := player_position
+	battle.refresh()
+	squad.refresh()
 	var actor_id:String=battle.lead.id
 	var result: Dictionary = App.exploration_service.step(movement * _player_speed() * delta,delta)
 	if result.get("status") == "failed":
 		_finish_run()
 		return
+	battle.refresh()
+	squad.refresh()
+	enemies=battle.run.enemies
 	player_position = battle.lead.position
 	if actor_id!=battle.lead.id:
 		_release_trigger()
@@ -81,21 +88,21 @@ func _physics_process(delta: float) -> void:
 		_aim_pad()
 	view.update_sight(delta,App.controls.values.reduce_flash)
 	_update_shots(delta,result.hits)
-	for sound in battle.sounds:
+	var feedback:Dictionary=App.exploration_service.take_feedback()
+	for sound in feedback.sounds:
 		App.sounds.play(sound)
-	battle.sounds.clear()
 	under_attack = enemies.any(func(e): return (e.warning or e.mode == "pounce") and battle.sees(e.position))
 	_loot_feedback(result.interaction)
-	var a:Dictionary=battle.lead
+	var snapshot:Dictionary=App.exploration_service.display_snapshot()
+	var a:Dictionary=snapshot.leader
 	var names:=PackedStringArray()
-	for u in squad.team:
+	for u in snapshot.team:
 		names.append(("▶" if u.id==a.id else "")+u.label+" "+("倒地" if u.defeated else "%d/%d"%[u.health,u.max_health]))
-	var skill:Dictionary=squad.skill_data(a)
+	var skill:Dictionary=snapshot.skill
 	var job:String={"reload":"装填","deploy":"架设","medicine":"用药","rescue":"救援","":""}[a.job]
 	status_label.text="   ".join(names)+"    %s %d/%s   备 %d%s   药 %d    %s %s%s  %s"%[a.gun.display_name,a.mag.size(),a.gun.magazine_size,squad.reserve.size()," 保留" if squad.reserve.size()<=squad.cfg.reserve else "",squad.medicine.size(),skill.label,"%.1fs"%a.cd if a.cd>0 else "就绪",(" ×%d"%squad.visit.charges) if a.id=="medic_su" else "",job]
-	if squad.notice!="":
-		result_label.text=squad.notice
-		squad.notice=""
+	if feedback.notice!="":
+		result_label.text=feedback.notice
 	_update_interaction_hint()
 	queue_redraw()
 
@@ -108,9 +115,7 @@ func _reset_input() -> void:
 	await_neutral.merge(held_axes)
 	held_axes.clear()
 	modifier = false
-	squad.preview=false
-	if battle.lead.job in ["medicine","rescue"]:
-		squad.cancel(battle.lead)
+	App.exploration_service.command("suspend")
 	stick_aim = Vector2.ZERO
 	for action in movement_keys:
 		movement_keys[action] = 0.0
@@ -145,7 +150,7 @@ func _battle_input(event: InputEvent, suspended: bool) -> bool:
 			if token == pair[0] or ((modifier or await_neutral.has(JOY_AXIS_TRIGGER_LEFT)) and token == pair[1]):
 				if event is InputEventJoypadButton:
 					swallowed[token] = true
-				var message:String=squad.order(order,_target_point(true))
+				var message:String=App.exploration_service.command("order",{"id":order,"point":_target_point(true)}).message
 				result_label.text=message if message!="" else "小队指令 · "+App.ControlSettings.ORDERS[order]
 				return true
 	for action in movement_keys:
@@ -173,12 +178,11 @@ func _target_point(enemy:=false)->Vector2:
 	return player_position+aim_direction*float(skill.get("range",0))*float(settings.pixels_per_meter)*clampf(stick_aim.length(),0.25,0.99)
 
 func _action(event: InputEvent) -> bool:
+	battle.refresh()
+	squad.refresh()
 	var a:Dictionary=battle.lead
 	if event.is_action_pressed("cancel_aim") or event.is_action_pressed("pause"):
-		if squad.preview or a.job!="" or squad.manual_busy:
-			squad.preview=false
-			squad.cancel(a)
-			App.exploration_service.cancel_unlock()
+		if App.exploration_service.command("cancel").ok:
 			_release_trigger()
 			result_label.text="已取消"
 			return true
@@ -186,28 +190,28 @@ func _action(event: InputEvent) -> bool:
 	if event.is_action_pressed("switch_companion_previous") or event.is_action_pressed("switch_companion_next"):
 		_release_trigger()
 		App.exploration_service.cancel_unlock()
-		if squad.switch_actor(-1 if event.is_action_pressed("switch_companion_previous") else 1):
+		if App.exploration_service.command("switch",{"direction":-1 if event.is_action_pressed("switch_companion_previous") else 1}).ok:
+			battle.refresh()
+			squad.refresh()
 			player_position=battle.lead.position
-			App.exploration_service.selected_id=""
 			flash_time=0
 			result_label.text="主控 · "+battle.lead.label
 		return true
 	if event.is_action_pressed("use_skill"):
 		_release_trigger()
-		result_label.text=squad.ability(mouse_position)
+		result_label.text=App.exploration_service.command("skill",{"point":mouse_position}).message
 		return true
 	if event.is_action_pressed("reload"):
-		result_label.text="装填中" if squad.reload_gun(a) else "暂时无法装填"
+		result_label.text=App.exploration_service.command("reload").message
 		return true
 	if event.is_action_pressed("medicine"):
-		result_label.text="持续按住用药" if squad.medicate() else "无需治疗、缺药或正在执行动作"
+		result_label.text=App.exploration_service.command("medicine").message
 		return true
 	if event.is_action_released("medicine") and a.job=="medicine":
-		squad.cancel(a)
+		App.exploration_service.command("release_medicine")
 		return true
 	if event.is_action_pressed("cycle_target"):
-		if not squad.manual_busy:
-			App.exploration_service.cycle_target()
+		App.exploration_service.command("cycle")
 		return true
 	if event.is_action_released("fire"):
 		_release_trigger()
@@ -215,13 +219,12 @@ func _action(event: InputEvent) -> bool:
 		if App.using_pad:
 			_aim_pad()
 		if squad.preview:
-			result_label.text=squad.ability(_target_point(a.id=="scout_ren"),true)
+			result_label.text=App.exploration_service.command("skill",{"point":_target_point(a.id=="scout_ren"),"confirm":true}).message
 			return true
 		trigger_held = a.gun.fire_mode=="auto"
 		_try_fire()
 	elif event.is_action_released("interact"):
-		if a.job=="rescue":
-			squad.cancel(a)
+		App.exploration_service.command("release_interact")
 		if not App.exploration_service.unlocking.is_empty():
 			result_label.text = "开锁中断"
 		App.exploration_service.cancel_unlock()
@@ -353,6 +356,8 @@ func _build_ui() -> void:
 func _draw() -> void:
 	if view == null or not App.exploration_service.is_active():
 		return
+	battle.refresh()
+	squad.refresh()
 	view.boxes()
 	var aim := flash_direction if flash_time > 0 else player_position.direction_to(mouse_position)
 	view.actors(aim,App.exploration_service.progress,App.controls.values.reduce_flash)
@@ -364,10 +369,12 @@ func _draw() -> void:
 		draw_arc(point,skill.get("radius",1)*settings.pixels_per_meter,0,TAU,48,View.MINT,2)
 	_draw_shots()
 	view.warnings()
-	battle.presented()
+	App.exploration_service.command("presented")
 
 func _try_fire() -> void:
 	var result: Dictionary = App.exploration_service.fire(player_position, mouse_position)
+	battle.refresh()
+	squad.refresh()
 	if result.ok:
 		flash_time = 0.065
 		flash_direction = player_position.direction_to(mouse_position)
@@ -400,7 +407,7 @@ func _update_shots(delta: float, hits: Array) -> void:
 		_try_fire()
 
 func _draw_shots() -> void:
-	var run: Dictionary = App.exploration_service.get_exploration_state()
+	var run: Dictionary = App.exploration_service.get_exploration_state().duplicate(true)
 	if run.is_empty():
 		return
 	var direction := player_position.direction_to(mouse_position)
@@ -499,7 +506,9 @@ func _retry_return() -> void:
 		_return_error(result.error, result.get("retry_save", false))
 
 func _update_interaction_hint() -> void:
-	var run: Dictionary = App.exploration_service.get_exploration_state()
+	battle.refresh()
+	squad.refresh()
+	var run: Dictionary = App.exploration_service.get_exploration_state().duplicate(true)
 	var distance := player_position.distance_to(_vector_from_dict(map_config.extraction))
 	var text = App.data_registry
 	var next: String = text.label("objective")
@@ -515,8 +524,8 @@ func _update_interaction_hint() -> void:
 	if battle.space.safe(player_position):
 		risk = "车门保护区 · 禁射"
 	objective_label.text = risk + "    /    " + next+"     ·     "+("原地防守" if squad.defend else "跟随")+("  停火" if squad.silent else "  自动射击")+"   %.2f kg"%(squad.weight()/1000.0)
-	interaction_label.text = App.hint("controls")
-	var box: Dictionary = App.exploration_service.nearby_container(player_position)
+	interaction_label.text = App.controls.hint(App.data_registry.label("controls"),App.using_pad)
+	var box: Dictionary = App.exploration_service.nearby_container(player_position).duplicate(true)
 	if not box.is_empty():
 		var rewards: Dictionary = box.rewards.duplicate()
 		if run.objective_item_obtained:
@@ -530,11 +539,14 @@ func _update_interaction_hint() -> void:
 		if box.requires_companion_id != "":
 			action = "按住 " + action + "  %.1f 秒" % settings.unlock_seconds
 		interaction_label.text = action + "    " + text.describe_resources(rewards) + "  %.2f kg" % weight + ("  仓库不足" if full else "")
+		if box.get("display_name", "") == "货架箱 · 旧档缺件补给":
+			var shortage := maxi(0, int(box.rewards.get("mechanical_part", 0)) - int(run.temporary_inventory.get("mechanical_part", 0)))
+			interaction_label.text += "  旧存档补齐任务缺口 ×%d" % shortage
 
-		if box.requires_companion_id!="" and not squad.crew.can_unlock(battle.actors):
+		if box.requires_companion_id!="" and not squad.unlock:
 			interaction_label.text="维修棚上锁 · 需要可行动的麦或林岚装备开锁器"
 	var patient:Dictionary=squad.fallen_near(battle.lead,squad.cfg.rescue_m)
-	if not patient.is_empty() and App.exploration_service.selected_id=="":
+	if not patient.is_empty() and squad.selected_id=="":
 		interaction_label.text=App.controls.hint("按住 {interact} 救援 ",App.using_pad)+patient.label
 	if under_attack:
 		interaction_label.text = text.label("danger") + "    /    " + interaction_label.text

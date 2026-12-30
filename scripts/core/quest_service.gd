@@ -65,17 +65,22 @@ func claim_reward(id: String) -> Dictionary:
                     modules.append(target)
             _:
                 return {"ok": false, "error": "奖励类型无效"}
-    var deposit: Dictionary = inventory.deposit(amounts)
-    if not deposit.ok:
-        return deposit
-    state.unlocked_modules = modules
-    state.quests[id] = {"status": "claimed", "claimed_at_node": state.current_node_id}
-    if state.has("crew"):
-        preload("res://scripts/core/crew_model.gd").new(registry,state).unlock()
+    var change:Dictionary=inventory.calculate(state.inventory,amounts)
+    if not change.ok:return change
+    var candidate:Dictionary=state.duplicate(true)
+    candidate.inventory=change.inventory
+    candidate.unlocked_modules=modules
+    candidate.quests[id]={"status":"claimed","claimed_at_node":state.current_node_id}
     for next_id in definitions[id].unlocks:
-        if not state.quests.has(next_id):
-            state.quests[next_id] = {"status": "active"}
-    return {"ok": true, "rewards": quest.rewards}
+        if not candidate.quests.has(next_id):candidate.quests[next_id]={"status":"active"}
+    if state.has("crew"):
+        candidate.growth=preload("res://scripts/core/growth_policy.gd").apply(registry,candidate)
+    var expected:={"inventory":state.inventory,"unlocked_modules":state.unlocked_modules,"quests":state.quests,"growth":state.growth}
+    var changes:={"inventory":candidate.inventory,"unlocked_modules":candidate.unlocked_modules,"quests":candidate.quests,"growth":candidate.growth}
+    var tx=preload("res://scripts/core/transaction_service.gd").new(state)
+    var request:Dictionary=tx.prepare("quest/"+id,expected,changes,{"rewards":quest.rewards})
+    if not request.ok:return request
+    return tx.commit(request.id)
 
 func unlock_red_relay() -> Dictionary:
     if state.unlocked_nodes.has("red_relay"):

@@ -45,6 +45,12 @@ if ($LASTEXITCODE -ne 0 -or $squad -notmatch "M8 checks: [1-9][0-9]*, failures: 
     throw "M8 小队专项验证失败"
 }
 
+$architecture = (& $GodotPath --headless --path (Get-Location).Path --script res://tests/run_architecture_tests.gd 2>&1 | Out-String)
+Write-Output $architecture
+if ($LASTEXITCODE -ne 0 -or $architecture -notmatch "M8.5 checks: [1-9][0-9]*, failures: 0" -or $architecture -match "ERROR:|instances were leaked") {
+    throw "M8.5 架构与数据扩展验证失败"
+}
+
 $slot = "run_" + [Guid]::NewGuid().ToString("N")
 foreach ($phase in @("write", "read")) {
     $settings = (& $GodotPath --headless --path (Get-Location).Path --quit-after 100 --script res://tests/run_settings_resume.gd -- $phase $slot 2>&1 | Out-String)

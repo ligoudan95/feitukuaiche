@@ -144,6 +144,7 @@ func ground(surface: Node2D) -> void:
                 surface.draw_line(wall.position+Vector2(j,wall.size.y-4),wall.position+Vector2(j+8,4),Color("c5954e"),6)
 
 func boxes() -> void:
+    field.refresh()
     label(field.space.door+Vector2(0,70),"车门  ·  撤离点",MINT)
     var mark := Space.point(field.level.claw_mark)
     if field.sees(mark):
@@ -216,6 +217,7 @@ func actors(aim: Vector2, progress: float, reduce_flash: bool) -> void:
         c.draw_polyline(PackedVector2Array([p+Vector2(-7,-35),p+Vector2(7,-35),p+Vector2(6,-26),p+Vector2(0,-22),p+Vector2(-6,-26),p+Vector2(-7,-35)]),MINT,2)
 
 func warnings() -> void:
+    field.refresh()
     for e in field.run.enemies:
         if e.defeated or not field.sees(e.position):
             continue
@@ -246,6 +248,8 @@ func warnings() -> void:
         label(p+Vector2.UP*31,"!",RED,19)
 
 func squad_overlay(squad,reduce: bool) -> void:
+    field.refresh()
+    squad.refresh()
     for a in squad.team:
         var p:Vector2=a.position
         var main:bool=a.id==field.lead.id
@@ -270,7 +274,7 @@ func squad_overlay(squad,reduce: bool) -> void:
         c.draw_circle(t.position,9,GOLD)
         c.draw_line(t.position,t.position+t.face*22,MINT,5)
         label(t.position+Vector2.UP*23,"炮台 %d"%t.shots,GOLD,12)
-    if squad.mark!="" and squad.missing<squad.crew.skills.mark_targets.memory:
+    if squad.mark!="" and squad.missing<squad.mark_memory:
         c.draw_arc(squad.memory,25,0,TAU,42,GOLD,2)
         label(squad.memory+Vector2.UP*52,"标记" if squad.missing==0 else "最后位置",GOLD,13)
     if squad.focus!="" and field.sees(field.actors[squad.focus].position):

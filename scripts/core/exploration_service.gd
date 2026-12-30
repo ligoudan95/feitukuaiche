@@ -1,6 +1,6 @@
 extends RefCounted
 
-const REPORT_VERSION := 1
+const REPORT_VERSION = preload("res://scripts/core/contracts.gd").REPORT_VERSION
 
 var party = preload("res://scripts/core/companion_service.gd").new()
 const Combat = preload("res://scripts/core/yard_combat.gd")
@@ -17,11 +17,14 @@ var registry
 var inventory
 var state: Dictionary
 
-func setup(data_registry, inventory_service, game_state: Dictionary) -> void:
+func setup(data_registry, inventory_service, game_state: Dictionary, party_service=null) -> void:
     registry = data_registry
     inventory = inventory_service
     state = game_state
-    party.setup(registry, state)
+    if party_service!=null:
+        party=party_service
+    else:
+        party.setup(registry,state)
     crew=party.model
 
 func get_config(map_id: String) -> Dictionary:
@@ -77,7 +80,7 @@ func start_exploration(map_id: String) -> Dictionary:
         "started_at_node": map_id
     }
     sequence += 1
-    battle = Combat.new(registry, state.exploration, sequence)
+    battle = Combat.new(preload("res://scripts/core/content_view.gd").new(registry), state.exploration, sequence)
     if state.visit.has("legacy_parts"):
         battle.level=battle.level.duplicate(true)
         for box in battle.level.containers:
@@ -260,47 +263,20 @@ func fail_exploration() -> Dictionary:
     return _commit_run(true)
 
 # Publish inventory and crew changes only after validating the entire transaction.
-func _commit_run(failed: bool) -> Dictionary:
-    var run:Dictionary=state.exploration
-    var status:="failed" if failed else "extracted"
-    var kept: Dictionary=run.temporary_inventory.duplicate()
-    if failed:
-        var objective: String=battle.level.objective_resource_id
-        kept={}
-        if run.temporary_inventory.has(objective):
-            kept[objective]=run.temporary_inventory[objective]
-        # Preserve needed parts until M9 adds partial losses and overflow selection.
-        if state.quests.quest_departure.status!="claimed" and run.temporary_inventory.has("mechanical_part"):
-            kept.mechanical_part=run.temporary_inventory.mechanical_part
-    var updated:Dictionary=state.inventory.duplicate()
-    for key in squad.used:
-        updated[key]-=squad.used[key]
-    for key in kept:
-        updated[key]+=kept[key]
-    for key in updated:
-        if updated[key]<0 or updated[key]>int(registry.get_row("resources",key).stack_limit):
-            return {"ok":false,"error":"库存已变动，请重新检查"}
-    state.inventory=updated
-    var summary:=squad.settle(failed)
-    var recovery:Dictionary=summary.recovery
-    if run.objective_item_obtained:
-        state.cleared_exploration_maps=state.get("cleared_exploration_maps",[])
-        if not state.cleared_exploration_maps.has(run.map_id):
-            state.cleared_exploration_maps.append(run.map_id)
-    if not run.drops.is_empty():
-        state.yard_corpses = {"version":1,"map_id":run.map_id,"travel":state.travel_counter,"bodies":battle.body_record()}
-    var lost: Dictionary = run.temporary_inventory.duplicate()
-    for id in kept:
-        lost.erase(id)
-    var result := {"status": status, "resources": kept.duplicate(),
-        "objective_item_obtained": run.objective_item_obtained,
-        "report": {"version": REPORT_VERSION, "map_id": run.map_id, "unread": true,
-            "ammo_spent": run.ammo_spent, "lost": lost, "health":state.crew[Crew.LAN].health,"members":summary.stats,"settlement_id":run.run_id}}
-    if not recovery.is_empty():
-        result.recovery = recovery.duplicate()
-    state.last_exploration_result = result
-    state.exploration = {}
-    return {"ok":true,"status":status,"resources":kept,"recovery":recovery}
+func _commit_run(failed:bool)->Dictionary:
+    var result:Dictionary=preload("res://scripts/core/exploration_settlement.gd").prepare(self,failed)
+    if not result.ok:
+        return result
+    var tx=preload("res://scripts/core/transaction_service.gd").new(state)
+    var preview:Dictionary=tx.prepare(state.exploration.run_id,result.expected,result.changes,result.result,true)
+    if not preview.ok:
+        return preview
+    var committed:Dictionary=tx.commit(preview.id,func(candidate):
+        return Crew.new(registry,candidate).valid())
+    if committed.ok:
+        for actor in squad.team:
+            squad.cancel(actor)
+    return committed
 
 func report_pending() -> bool:
     return state.get("last_exploration_result", {}).get("report", {}).get("unread", false)
@@ -338,3 +314,16 @@ func parts_source() -> String:
         if box.requires_companion_id.is_empty() or crew.can_unlock(battle.actors):
             return box.display_name
     return ""
+
+func command(action:String,args:Dictionary={}) -> Dictionary:
+    return preload("res://scripts/core/exploration_commands.gd").new(self).execute(action,args)
+
+func display_snapshot()->Dictionary:
+    if not is_active():return {}
+    return {"leader":battle.lead.duplicate(true),"team":squad.team.duplicate(true),"reserve":squad.reserve.size(),"medicine":squad.medicine.size(),"visit":squad.visit.duplicate(true),"preview":squad.preview,"manual_busy":squad.manual_busy,"skill":squad.skill_data(battle.lead),"defend":squad.defend,"silent":squad.silent,"weight":squad.weight(),"notice":squad.notice}
+
+func take_feedback()->Dictionary:
+    var out={"sounds":battle.sounds.duplicate(),"notice":squad.notice}
+    battle.sounds.clear()
+    squad.notice=""
+    return out
