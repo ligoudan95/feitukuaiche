@@ -7,8 +7,13 @@ const JSON_FILES := ["party_rules", "skills", "specialties", "initial_state", "l
 var tables: Dictionary = {}
 var documents: Dictionary = {}
 var errors: Array[String] = []
+var content_lock:Array=[]
+var pack_errors:Array=[]
 
-func load_all() -> bool:
+func load_all(pack_paths:Array=[]) -> bool:
+    if not pack_paths.is_empty():
+        return load_packs(pack_paths)
+    content_lock=[]
     tables.clear()
     documents.clear()
     errors.clear()
@@ -16,6 +21,9 @@ func load_all() -> bool:
         _load_csv(table_name)
     for document_name in JSON_FILES:
         _load_json(document_name)
+    return validate_all()
+
+func validate_all()->bool:
     _validate_m1_contract()
     _validate_refits()
     _validate_m4_contract()
@@ -24,7 +32,7 @@ func load_all() -> bool:
     if errors.is_empty():
         preload("res://scripts/core/yard_validation.gd").new().validate(self, errors)
     if errors.is_empty():
-        preload("res://scripts/core/crew_model.gd").validate_config(self,errors)
+        preload("res://scripts/core/crew_config_validator.gd").validate(self,errors)
     return errors.is_empty()
 
 func get_row(table_name: String, row_id: String) -> Dictionary:
@@ -500,3 +508,28 @@ func _validate_feedback() -> void:
     var repair: Variant = commands.get("restore_train_damage_rate")
     if not _is_number(repair) or float(repair) <= 0 or float(repair) > 1:
         errors.append("debug.json.commands.restore_train_damage_rate invalid")
+
+func load_packs(paths:Array)->bool:
+    var candidate=get_script().new()
+    if not candidate.load_all():
+        pack_errors=candidate.errors.duplicate()
+        return false
+    var result:Dictionary=preload("res://scripts/core/content_pack_loader.gd").apply(candidate,paths)
+    if not result.ok:
+        pack_errors=[result.error]
+        return false
+    if not candidate.validate_all():
+        pack_errors=candidate.errors.duplicate()
+        return false
+    tables=candidate.tables
+    documents=candidate.documents
+    content_lock=JSON.parse_string(JSON.stringify(result.lock))
+    pack_errors=[]
+    errors=[]
+    return true
+
+func content_snapshot()->Dictionary:
+    return {"tables":tables.duplicate(true),"documents":documents.duplicate(true),"lock":content_lock.duplicate(true)}
+
+func row_snapshot(table:String,id:String)->Dictionary:
+    return get_row(table,id).duplicate(true)

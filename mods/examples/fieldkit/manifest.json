@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "api": 1,
+  "id": "fieldkit",
+  "version": "1.0.0",
+  "requires": {},
+  "overrides": [],
+  "tables": {
+    "resources": [
+      {
+        "id": "fieldkit:wire",
+        "extends": "scrap",
+        "fields": {
+          "display_name": "绝缘线材",
+          "unit_weight": 0.1,
+          "base_sell_price": 3
+        }
+      }
+    ],
+    "weapons": [
+      {
+        "id": "fieldkit:carbine",
+        "extends": "rifle_basic",
+        "fields": {
+          "display_name": "短卡宾枪",
+          "damage": 18,
+          "fire_interval_seconds": 0.32,
+          "range_meters": 16
+        }
+      }
+    ],
+    "equipment": [
+      {
+        "id": "fieldkit:carbine",
+        "extends": "rifle_basic",
+        "fields": {
+          "display_name": "短卡宾枪",
+          "weapon_id": "fieldkit:carbine",
+          "binding": "free",
+          "mass_grams": 2400
+        }
+      }
+    ]
+  }
+}

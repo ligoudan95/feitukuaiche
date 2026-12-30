@@ -109,7 +109,10 @@ func can_install(index: int, module_id: String) -> Dictionary:
         return {"ok": false, "error": "资源不足", "cost": cost}
     return {"ok": true, "cost": cost}
 
-func install_module(index: int, module_id: String) -> Dictionary:
+func install_module(index:int,module_id:String)->Dictionary:
+    return _atomic("install",func(worker):return worker._install_module(index,module_id))
+
+func _install_module(index: int, module_id: String) -> Dictionary:
     var check := can_install(index, module_id)
     if not check.get("ok", false):
         return check
@@ -141,7 +144,10 @@ func can_remove(index: int, module_id: String) -> Dictionary:
             return {"ok": false, "error": "返还资源超过堆叠上限"}
     return {"ok": true, "refund": refund}
 
-func remove_module(index: int, module_id: String) -> Dictionary:
+func remove_module(index:int,module_id:String)->Dictionary:
+    return _atomic("remove",func(worker):return worker._remove_module(index,module_id))
+
+func _remove_module(index: int, module_id: String) -> Dictionary:
     var check := can_remove(index, module_id)
     if not check.ok:
         return check
@@ -183,3 +189,11 @@ func commit_change(preview: Dictionary) -> Dictionary:
 func restore_condition(rate: float) -> void:
     for car in get_cars():
         car.condition = clampf(float(car.condition) + rate, 0.0, 1.0)
+
+func _atomic(id:String,operation:Callable)->Dictionary:
+    return preload("res://scripts/core/transaction_service.gd").execute(state,"train/"+id,["train","inventory"],func(candidate):
+        var resources=inventory.get_script().new()
+        resources.setup(registry,candidate)
+        var worker=get_script().new()
+        worker.setup(registry,resources,candidate)
+        return operation.call(worker))

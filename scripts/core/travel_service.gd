@@ -76,7 +76,10 @@ func preview_route(destination_id: String) -> Dictionary:
         "current_fuel": fuel
     }
 
-func start_travel(destination_id: String, quote: Dictionary = {}) -> Dictionary:
+func start_travel(destination_id:String,quote:Dictionary={})->Dictionary:
+    return _atomic("depart",func(worker):return worker._start_travel(destination_id,quote))
+
+func _start_travel(destination_id: String, quote: Dictionary = {}) -> Dictionary:
     var preview: Dictionary = preview_route(destination_id)
     if not preview.get("ok", false):
         return preview
@@ -136,7 +139,10 @@ func _option_views(event: Dictionary, paid_fuel: int, available_fuel: int) -> Ar
             "extra_fuel": extra, "member": member, "blocked_reason": "，".join(reasons)})
     return result
 
-func resolve_pending_event(option_id: String, travel_id := "") -> Dictionary:
+func resolve_pending_event(option_id:String,travel_id:="")->Dictionary:
+    return _atomic("event",func(worker):return worker._resolve_pending_event(option_id,travel_id))
+
+func _resolve_pending_event(option_id: String, travel_id := "") -> Dictionary:
     var pending: Dictionary = state.get("pending_travel", {})
     if pending.is_empty() or pending.get("status", "") != "event_pending":
         return {"ok": false, "error": "没有待处理的铁路事件"}
@@ -235,3 +241,13 @@ func _costs_to_dictionary(costs: Array) -> Dictionary:
 func debug_open_node(id: String) -> void:
     if not registry.get_row("maps", id).is_empty() and not state.unlocked_nodes.has(id):
         state.unlocked_nodes.append(id)
+
+func _atomic(id:String,operation:Callable)->Dictionary:
+    return preload("res://scripts/core/transaction_service.gd").execute(state,"travel/"+id,["inventory","train","travel_counter","pending_travel","current_node_id","visited_nodes","travel_history","last_travel_event","visit"],func(candidate):
+        var resources=inventory.get_script().new()
+        resources.setup(registry,candidate)
+        var cars=train.get_script().new()
+        cars.setup(registry,resources,candidate)
+        var worker=get_script().new()
+        worker.setup(registry,resources,cars,candidate)
+        return operation.call(worker))

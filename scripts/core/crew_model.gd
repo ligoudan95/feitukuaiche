@@ -14,124 +14,7 @@ var perks: Dictionary
 
 
 static func validate_config(data, errors: Array) -> void:
-    var abilities: Dictionary = data.get_document("skills")
-    var items: Dictionary = data.get_table("equipment")
-    var limits: Dictionary = data.get_document("party_rules")
-    var specs: Dictionary = data.get_document("specialties")
-    var required := {
-        "cover_signal": ["radius", "armor", "duration"],
-        "deploy_turret": ["range", "cast", "hp", "duration", "reach", "damage", "interval", "shots"],
-        "mark_targets": ["range", "duration", "memory"],
-        "field_heal": ["range", "radius", "hp", "charges"]
-    }
-    if (
-        data.get_document("initial_state").state.get("protagonist_id") != LAN
-        or data.get_table("protagonists").size() != 1
-        or data.get_table("companions").size() != 3
-        or data.get_document("initial_state").party.max_active != 2
-    ):
-        errors.append("initial_state.protagonist_id or companion slots")
-    for doc in ["party_rules", "skills", "specialties"]:
-        if data.get_document(doc).get("version") != 1:
-            errors.append(doc + ".version")
-    for id in IDS:
-        var row: Dictionary = data.get_row("protagonists" if id == LAN else "companions", id)
-        var skill: String = required.keys()[IDS.find(id)]
-        if (
-            row.get("skill_id") != skill
-            or not items.has(row.get("starting_weapon_id"))
-            or row.get("display_name", "") == ""
-        ):
-            errors.append(id + ".skill_id or starting_weapon_id")
-        for key in ["max_health", "move_speed", "skill_cooldown_seconds"]:
-            if not str(row.get(key)).is_valid_float() or float(row[key]) <= 0:
-                errors.append(id + "." + key)
-        if (
-            not abilities.get(skill) is Dictionary
-            or not abilities[skill].get("label") is String
-            or abilities[skill].get("target") != ["self", "ground", "enemy", "ground"][IDS.find(id)]
-        ):
-            errors.append(skill + ".target")
-            continue
-        for key in required[skill]:
-            if (
-                not _positive(abilities[skill].get(key))
-                or (
-                    key in ["hp", "shots", "charges", "damage"]
-                    and not data._positive_integer(abilities[skill][key])
-                )
-            ):
-                errors.append(skill + "." + key)
-    for id in ["smg_basic", "rifle_basic", "shotgun_basic", "plate_vest", "loan_pick", "field_pouch"]:
-        var item: Dictionary = items.get(id, {})
-        if (
-            item.get("slot") not in SLOTS
-            or item.get("binding") not in ["starter", "free", "loan"]
-            or int(str(item.get("mass_grams"))) <= 0
-            or float(str(item.get("speed"))) <= 0
-            or not str(item.get("armor")).is_valid_float()
-            or float(str(item.get("armor"))) < 0
-            or float(str(item.get("armor"))) > 1
-        ):
-            errors.append("equipment." + id + ".slot/weight/modifiers")
-        if (
-            not str(item.get("capacity_g")).is_valid_int()
-            or int(item.capacity_g) < 0
-            or not str(item.get("mass_grams")).is_valid_int()
-        ):
-            errors.append("equipment." + id + ".mass_grams or capacity_g")
-        if (
-            item.get("slot") == "weapon"
-            and (item.get("weapon_id") != id or not data.get_table("weapons").has(id))
-        ):
-            errors.append("equipment." + id + ".weapon_id")
-    for gun in data.get_table("weapons").values():
-        if (
-            gun.get("fire_mode") not in ["auto", "single"]
-            or not str(gun.get("magazine_size")).is_valid_int()
-            or int(gun.magazine_size) < int(gun.ammo_cost_per_shot)
-            or float(str(gun.get("reload_seconds"))) <= 0
-            or float(str(gun.get("move_speed_multiplier"))) <= 0
-        ):
-            errors.append("weapons." + gun.id + ".fire_mode/magazine/reload/speed")
-    for key in (
-        "carry_ammo carry_med capacity_g reserve burst burst_pause follow_m defend_m side_m catch_m release_m catch_speed stuck_s focus_s low_hp rescue_m assist_m rescue_s revives revive_hp immune_s medicine_s medicine_hp bandage_hp injury_speed light_cost heavy_cost"
-        . split(" ")
-    ):
-        if not _positive(limits.get(key)):
-            errors.append("party_rules." + key)
-    if not errors.is_empty():
-        return
-    for field in [
-        "carry_ammo",
-        "carry_med",
-        "capacity_g",
-        "reserve",
-        "burst",
-        "revives",
-        "medicine_hp",
-        "light_cost",
-        "heavy_cost"
-    ]:
-        if not data._positive_integer(limits[field]):
-            errors.append("party_rules." + field)
-    if (
-        limits.low_hp > 1
-        or limits.release_m >= limits.catch_m
-        or limits.catch_speed <= 1
-        or limits.revive_hp > 1
-        or limits.bandage_hp > 1
-        or limits.injury_speed > 1
-        or abilities.cover_signal.armor > 1
-    ):
-        errors.append("party_rules thresholds or skills.cover_signal.armor")
-    if (
-        not _positive(specs.get("fast_cast"))
-        or not _positive(specs.get("gesture_m"))
-        or not data.get_document("quests").quests.has(specs.get("quest"))
-        or not specs.get("recycle") is Dictionary
-    ):
-        errors.append("specialties.quest or modifiers")
+    preload("res://scripts/core/crew_config_validator.gd").validate(data, errors)
 
 
 static func _positive(v: Variant) -> bool:
@@ -157,6 +40,11 @@ func roster() -> Array:
 func initialize() -> void:
     if state.has("crew"):
         return
+    if not db.content_lock.is_empty():
+        state.content_packs = db.content_lock.duplicate(true)
+        for resource in db.get_table("resources"):
+            if not state.inventory.has(resource):
+                state.inventory[resource] = 0
     state.protagonist_id = LAN
     state.crew = {}
     state.gear = {}
@@ -200,8 +88,7 @@ func upgraded() -> bool:
 
 
 func unlock() -> void:
-    if state.quests.get(perks.quest, {}).get("status") == "claimed" and not state.growth.unlocked:
-        state.growth = {"unlocked": true, "choice": "fast"}
+    state.growth = preload("res://scripts/core/growth_policy.gd").apply(db, state)
 
 
 func item(key: String) -> Dictionary:
@@ -256,52 +143,46 @@ func can_unlock(actors: Dictionary = {}) -> bool:
 
 
 func capacity() -> int:
-    var bonus := 0
-    for id in roster():
-        bonus = maxi(bonus, int(item(state.crew[id].tool).get("capacity_g", 0)))
-    return int(rules.capacity_g) + bonus
+    return preload("res://scripts/core/loadout_policy.gd").capacity(
+        state.crew, roster(), state.gear, db.get_table("equipment"), int(rules.capacity_g)
+    )
 
 
 func grams(key: String) -> int:
-    return 0 if key == "railway_map" else roundi(float(db.get_row("resources", key).unit_weight) * 1000)
+    return preload("res://scripts/core/loadout_policy.gd").grams(db.get_row("resources", key))
 
 
 func weight(cargo: Dictionary) -> int:
-    var total := 0
-    for key in cargo:
-        total += grams(key) * int(cargo[key])
-    return total
+    return preload("res://scripts/core/loadout_policy.gd").weight(cargo, db.get_table("resources"))
 
 
 func carry() -> Dictionary:
-    var out: Dictionary = state.loadout.duplicate()
-    for key in out:
-        out[key] = mini(out[key], state.inventory[key])
-    return out
+    return preload("res://scripts/core/loadout_policy.gd").carry(state.loadout, state.inventory)
 
 
 func assign(id: String, slot: String, key: String) -> String:
+    var result: Dictionary = preload("res://scripts/core/transaction_service.gd").execute(
+        state,
+        "gear/assign",
+        ["crew"],
+        func(candidate):
+            var owner = get_script().new(db, candidate)
+            var error: String = owner._assign(id, slot, key)
+            return {"ok": error == "", "error": error}
+    )
+    return "" if result.ok else result.error
+
+
+func _assign(id: String, slot: String, key: String) -> String:
     if not editable() or not state.crew.has(id) or slot not in SLOTS:
         return "请先停靠"
-    var old: String = state.crew[id][slot]
-    if old == key:
-        return ""
-    var other: String = ""
-    if key != "":
-        if item(key).get("slot") != slot or state.gear[key].bound not in ["", id]:
-            return "绑定物品不能转交"
-        for who in IDS:
-            if state.crew[who][slot] == key:
-                other = who
-        if other != "":
-            state.crew[other][slot] = old if old != "" and state.gear[old].bound == "" else ""
-    state.crew[id][slot] = key
-    if weight(carry()) > capacity():
-        state.crew[id][slot] = old
-        if other != "":
-            state.crew[other][slot] = key
-        return "请先减少携行物资"
-    return ""
+    var result: Dictionary = preload("res://scripts/core/equipment_policy.gd").propose(
+        state.crew, state.gear, db.get_table("equipment"), id, slot, key
+    )
+    if not result.ok:
+        return result.error
+    state.crew = result.crew
+    return "" if weight(carry()) <= capacity() else "请先减少携行物资"
 
 
 func editable() -> bool:
@@ -309,6 +190,19 @@ func editable() -> bool:
 
 
 func loan() -> String:
+    var result: Dictionary = preload("res://scripts/core/transaction_service.gd").execute(
+        state,
+        "gear/loan",
+        ["crew", "gear"],
+        func(candidate):
+            var owner = get_script().new(db, candidate)
+            var message: String = owner._loan()
+            return {"ok": message == "", "error": message}
+    )
+    return "" if result.ok else result.error
+
+
+func _loan() -> String:
     if not editable() or state.current_node_id != "ash_station":
         return "请在灰烬站办理借还"
     if state.gear.has("loan_pick"):
@@ -324,146 +218,15 @@ func loan() -> String:
 
 
 func treat(id: String, free: bool) -> String:
-    if not editable() or not state.crew.has(id):
-        return "请先停靠"
-    var person: Dictionary = state.crew[id]
-    if free:
-        if person.injury != "heavy":
-            return "仅重伤可包扎"
-        person.injury = "light"
-        person.health = ceili(maximum(id) * rules.bandage_hp)
-    else:
-        var cost: int = rules.heavy_cost if person.injury == "heavy" else rules.light_cost
-        if person.injury == "well" or state.inventory.medical_supply < cost:
-            return "无伤势或药品不足"
-        state.inventory.medical_supply -= cost
-        person.health = maximum(id)
-        person.injury = "well"
-    return ""
+    return preload("res://scripts/core/medical_service.gd").treat(self, id, free)
+
+
+func character_ids() -> Array:
+    return db.get_table("protagonists").keys() + db.get_table("companions").keys()
 
 
 func valid() -> bool:
-    if (
-        state.get("protagonist_id") != LAN
-        or not state.get("crew") is Dictionary
-        or state.crew.size() != IDS.size()
-        or not state.get("gear") is Dictionary
-        or not state.get("visit") is Dictionary
-        or not state.get("loadout") is Dictionary
-        or not state.get("growth") is Dictionary
-    ):
-        return false
-    var v: Dictionary = state.visit
-    if (
-        not whole(state.get("travel_counter"))
-        or not whole(state.get("run_counter"))
-        or v.get("id") != state.travel_counter
-        or not whole(v.get("charges"))
-        or v.charges > skills.field_heal.charges
-        or not v.get("cooldowns") is Dictionary
-        or not v.get("recovered") is Array
-        or not v.get("opened") is Array
-        or not v.get("enemies") is Dictionary
-    ):
-        return false
-    var map: Dictionary = db.get_document("explorations").maps.old_yard
-    if v.has("legacy_parts"):
-        if not whole(v.legacy_parts) or v.legacy_parts < 1 or "shelf_crate" in v.opened:
-            return false
-        var needed := 0
-        for objective in db.get_document("quests").quests.quest_departure.objectives:
-            if objective.target_id == "mechanical_part":
-                needed = int(objective.amount)
-        if not state.get("inventory") is Dictionary or not whole(state.inventory.get("mechanical_part")):
-            return false
-        if v.legacy_parts + state.inventory.mechanical_part > needed:
-            return false
-    for id in v.enemies:
-        var index: Array = map.enemies.filter(func(e): return e.id == id)
-        var enemy = v.enemies[id]
-        if (
-            index.is_empty()
-            or not enemy is Dictionary
-            or not whole(enemy.get("health"))
-            or enemy.health < 1
-            or not enemy.get("retreated") is bool
-        ):
-            return false
-        if enemy.health > int(db.get_row("enemies", index[0].enemy_id).max_health):
-            return false
-    for id in v.opened:
-        if not map.containers.any(func(box): return box.id == id) or v.opened.count(id) > 1:
-            return false
-    for id in v.cooldowns:
-        if (
-            id not in IDS
-            or not (_positive(v.cooldowns[id]) or v.cooldowns[id] == 0)
-            or v.cooldowns[id] > float(row(id).skill_cooldown_seconds)
-        ):
-            return false
-    for id in v.recovered:
-        if id not in IDS or v.recovered.count(id) > 1:
-            return false
-    if (
-        not state.growth.get("unlocked") is bool
-        or (
-            state.growth.get("unlocked")
-            != (state.get("quests", {}).get(perks.quest, {}).get("status") == "claimed")
-        )
-        or state.growth.get("choice") != ("fast" if state.growth.unlocked else "")
-    ):
-        return false
-    for key in ["ammo", "medical_supply"]:
-        if not whole(state.loadout.get(key)) or state.loadout.size() != 2:
-            return false
-    for key in state.gear:
-        var gear = state.gear[key]
-        if (
-            not key is String
-            or key.is_empty()
-            or not gear is Dictionary
-            or not db.get_table("equipment").has(gear.get("type"))
-            or gear.get("bound") not in IDS + [""]
-            or gear.get("source") not in ["starter", "loan", "test", "shop"]
-        ):
-            return false
-        if (
-            (gear.type == "loan_pick" or gear.source == "loan")
-            and (key != "loan_pick" or gear.bound != LAN or gear.type != "loan_pick" or gear.source != "loan")
-        ):
-            return false
-        if gear.source == "starter" and (gear.bound == "" or key != "starter_" + gear.bound):
-            return false
-    var used := {}
-    for id in IDS:
-        var p = state.crew.get(id)
-        var initial = state.gear.get("starter_" + id, {})
-        if (
-            initial.get("bound") != id
-            or initial.get("type") != row(id).starting_weapon_id
-            or initial.get("source") != "starter"
-            or not p is Dictionary
-            or not whole(p.get("health"))
-            or p.health < 1
-            or p.health > maximum(id)
-            or p.get("injury") not in ["well", "light", "heavy"]
-            or p.get("job") != row(id).get("train_role", "")
-            or (p.injury == "heavy" and p.health != 1)
-        ):
-            return false
-        for slot in SLOTS:
-            var key = p.get(slot)
-            if key == "":
-                continue
-            if (
-                not key is String
-                or used.has(key)
-                or item(key).get("slot") != slot
-                or state.gear[key].bound not in ["", id]
-            ):
-                return false
-            used[key] = true
-    return true
+    return preload("res://scripts/core/crew_state_validator.gd").valid(self)
 
 
 static func whole(value: Variant) -> bool:

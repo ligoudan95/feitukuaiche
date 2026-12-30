@@ -37,8 +37,12 @@ var scene_loader: Callable
 func _ready() -> void:
 	scene_loader = get_tree().change_scene_to_file
 	data_registry = DataRegistryScript.new()
-	if not data_registry.load_all():
-		startup_error = "配置加载失败\n" + "\n".join(data_registry.get_errors())
+	var enabled:Dictionary=preload("res://scripts/core/content_pack_loader.gd").enabled()
+	if not enabled.ok:
+		startup_error=enabled.error
+		return
+	if not data_registry.load_all(enabled.paths):
+		startup_error = "配置加载失败\n" + "\n".join(data_registry.get_errors()+data_registry.pack_errors)
 		return
 	sounds = preload("res://scripts/feedback_audio.gd").new()
 	add_child(sounds)
@@ -126,9 +130,10 @@ func _rebuild_services() -> void:
 	train_service.setup(data_registry, inventory_service, game_state)
 	travel_service = TravelServiceScript.new()
 	travel_service.setup(data_registry, inventory_service, train_service, game_state)
+	companion_service=preload("res://scripts/core/companion_service.gd").new()
+	companion_service.setup(data_registry,game_state)
 	exploration_service = ExplorationServiceScript.new()
-	exploration_service.setup(data_registry, inventory_service, game_state)
-	companion_service = exploration_service.party
+	exploration_service.setup(data_registry, inventory_service, game_state,companion_service)
 	quest_service = QuestServiceScript.new()
 	quest_service.setup(data_registry, inventory_service, game_state, travel_service)
 	dialogue = DialogueService.new(data_registry, game_state)

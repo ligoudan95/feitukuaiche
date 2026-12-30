@@ -270,7 +270,7 @@ func squad_overlay(squad,reduce: bool) -> void:
         c.draw_circle(t.position,9,GOLD)
         c.draw_line(t.position,t.position+t.face*22,MINT,5)
         label(t.position+Vector2.UP*23,"炮台 %d"%t.shots,GOLD,12)
-    if squad.mark!="" and squad.missing<squad.crew.skills.mark_targets.memory:
+    if squad.mark!="" and squad.missing<squad.mark_memory:
         c.draw_arc(squad.memory,25,0,TAU,42,GOLD,2)
         label(squad.memory+Vector2.UP*52,"标记" if squad.missing==0 else "最后位置",GOLD,13)
     if squad.focus!="" and field.sees(field.actors[squad.focus].position):

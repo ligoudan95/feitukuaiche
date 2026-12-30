@@ -58,3 +58,17 @@ func spend_costs(costs: Dictionary) -> Dictionary:
     for resource_id in costs:
         spend(resource_id, int(costs[resource_id]))
     return {"ok": true, "costs": costs.duplicate()}
+
+# Pure inventory calculation shared by quests, treatment and exploration settlement.
+func calculate(current:Dictionary, delta:Dictionary)->Dictionary:
+    var next:Dictionary=current.duplicate(true)
+    for key in delta:
+        var row:Dictionary=registry.get_row("resources",key)
+        var value=delta[key]
+        if row.is_empty() or not value is int or not next.has(key):
+            return {"ok":false,"error":"资源或变动量无效"}
+        var count:int=int(next[key])+value
+        if count<0 or count>int(row.stack_limit):
+            return {"ok":false,"error":"资源不足或超过堆叠上限"}
+        next[key]=count
+    return {"ok":true,"inventory":next}
