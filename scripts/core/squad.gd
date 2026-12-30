@@ -1,12 +1,15 @@
 extends RefCounted
-const Crew = preload("res://scripts/core/crew_model.gd")
+const Crew = preload("res://scripts/core/crew_ids.gd")
+const Ids = preload("res://scripts/core/crew_ids.gd")
+const BattleCrew = preload("res://scripts/core/battle_crew.gd")
+const CharacterModel = preload("res://scripts/core/crew_model.gd")
 const Space = preload("res://scripts/core/yard_space.gd")
 const Context = preload("res://scripts/core/battle_context.gd")
 var context: Context
 var systems: Dictionary = {}
 var mark_memory:
     get:
-        return crew.skills.mark_targets.memory
+        return crew.skill_memory
 var crew:
     get:
         return context.crew
@@ -129,31 +132,29 @@ var manual_busy:
         context.manual_busy = value
 
 
-static func distribution(model: Crew) -> Dictionary:
-    var left: int = model.carry().ammo
-    var out := {}
-    var seats := model.roster()
-    for id in seats:
-        out[id] = 0
-    while left > 0:
-        var previous := left
-        for id in seats:
-            if left > 0 and out[id] < ceili(float(model.weapon(id).get("magazine_size", 0)) / 2):
-                out[id] += 1
-                left -= 1
-        if previous == left:
-            break
-    return {"magazines": out, "reserve": left}
+static func distribution(model)->Dictionary:
+    var left:int=model.carry().ammo
+    var out:Dictionary={}
+    for id in model.roster():out[id]=0
+    while left>0:
+        var before:=left
+        for id in model.roster():
+            if left>0 and out[id]<ceili(float(model.weapon(id).get("magazine_size",0))/2):
+                out[id]+=1
+                left-=1
+        if left==before:break
+    return {"magazines":out,"reserve":left}
 
 
-func _init(model: Crew, field):
+
+func _init(model: CharacterModel, field):
     context = Context.new()
     crew = preload("res://scripts/core/battle_crew.gd").new(model)
     battle = field
     run = battle.run
     cfg = crew.rules
     ppm = battle.settings.pixels_per_meter
-    visit = crew.state.visit.duplicate(true)
+    visit = crew.visit_snapshot().duplicate(true)
     systems = {
         "ammunition": preload("res://scripts/core/ammunition_runtime.gd").new(context),
         "targeting": preload("res://scripts/core/targeting_runtime.gd").new(context),
@@ -198,9 +199,9 @@ func _init(model: Crew, field):
     supply("medical_supply", carried.medical_supply, "train")
     for id in model.roster():
         var pose: Dictionary = battle.level.spawn_slots[team.size()]
-        var person: Dictionary = model.state.crew[id]
+        var person: Dictionary = model.person(id)
         var a: Dictionary = (
-            battle.lead if id == Crew.LAN else battle.add_actor(id, "crew", Space.point(pose), person.health)
+            battle.lead if id == Ids.LAN else battle.add_actor(id, "crew", Space.point(pose), person.health)
         )
         a.merge(crew.stats(id), true)
         a.merge(
@@ -233,7 +234,7 @@ func _init(model: Crew, field):
         for i in int(layout.magazines[id]):
             a.mag.append("train")
         team.append(a)
-    run.run_id = "%d:%d" % [visit.id, int(crew.state.run_counter) + 1]
+    run.run_id = "%d:%d" % [visit.id, crew.run_counter() + 1]
     for enemy in run.enemies:
         if visit.enemies.has(enemy.id):
             enemy.health = visit.enemies[enemy.id].health
@@ -388,7 +389,7 @@ func tick(dt: float) -> void:
             missing = 0
         else:
             missing += dt
-        if e.defeated or marked_for <= 0 or missing >= crew.skills.mark_targets.memory:
+        if e.defeated or marked_for <= 0 or missing >= crew.skill_memory:
             mark = ""
     for a in team:
         if a.defeated:

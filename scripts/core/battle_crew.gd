@@ -9,6 +9,8 @@ var rules: Dictionary
 var skills: Dictionary
 var perks: Dictionary
 var db
+var character_ids:Array=[]
+var cooldowns:Dictionary={}
 var _rows: Dictionary = {}
 var _stats: Dictionary = {}
 var _carry: Dictionary
@@ -37,6 +39,9 @@ func _init(model):
     db = preload("res://scripts/core/content_view.gd").new(model.db)
     _roster = model.roster().duplicate()
     _carry = model.carry().duplicate()
+    character_ids=model.character_ids().duplicate()
+    for id in character_ids:
+        cooldowns[id]=model.row(id).skill_cooldown_seconds
     _upgraded = model.upgraded()
     for id in model.character_ids():
         _rows[id] = model.row(id).duplicate(true)
@@ -73,3 +78,12 @@ func grams(key: String) -> int:
 
 func weight(cargo: Dictionary) -> int:
     return preload("res://scripts/core/loadout_policy.gd").weight(cargo, db.get_table("resources"))
+
+func person(id:String)->Dictionary:
+    return state.crew[id].duplicate(true)
+func run_counter()->int:
+    return int(state.run_counter)
+func visit_snapshot()->Dictionary:
+    return state.visit.duplicate(true)
+func skill_memory()->float:
+    return float(skills.mark_targets.memory)

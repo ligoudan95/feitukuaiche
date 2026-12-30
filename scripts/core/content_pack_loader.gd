@@ -62,6 +62,8 @@ static func apply(data, paths: Array) -> Dictionary:
         var id = m.get("id")
         if not id is String or not valid_name(id) or id == "core" or manifests.has(id):
             return fail("包 ID 无效或重复")
+        if id.contains(".") or id.contains("..") or id.contains("/") or id.contains("\\") or id.contains(":"):
+            return fail("包 ID 不能包含路径符号")
         if m.keys().any(
             func(k): return k not in ["schema", "api", "id", "version", "requires", "overrides", "tables"]
         ):
@@ -162,9 +164,7 @@ static func apply(data, paths: Array) -> Dictionary:
                 writers[target] = id
         if used.size() != declared.size() or declared.any(func(k): return k not in used):
             return fail(id + " 覆盖声明未使用")
-        lock.append(
-            {"id": id, "version": m.version, "api": API, "digest": JSON.stringify(m, "", true).sha256_text()}
-        )
+        lock.append({"id": id, "version": m.version, "api": API, "digest": canonical(m).sha256_text()})
     return {"ok": true, "lock": lock}
 
 
@@ -213,3 +213,23 @@ static func check_row(table: String, row: Dictionary, data) -> String:
         if int(row.magazine_size) < int(row.ammo_cost_per_shot):
             return "单发费用超过弹匣"
     return ""
+
+
+static func canonical(value) -> String:
+    if value is Dictionary:
+        var keys: Array = value.keys()
+        keys.sort()
+        var pairs := PackedStringArray()
+        for key in keys:
+            pairs.append(canonical(str(key)) + ":" + canonical(value[key]))
+        return "{" + ",".join(pairs) + "}"
+    if value is Array:
+        var values := PackedStringArray()
+        for item in value:
+            values.append(canonical(item))
+        return "[" + ",".join(values) + "]"
+    if value is String:
+        return JSON.stringify(value)
+    if typeof(value) in [TYPE_INT, TYPE_FLOAT]:
+        return str(int(value)) if float(value) == float(int(value)) else str(value)
+    return JSON.stringify(value)

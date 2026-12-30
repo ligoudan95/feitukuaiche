@@ -144,6 +144,7 @@ func ground(surface: Node2D) -> void:
                 surface.draw_line(wall.position+Vector2(j,wall.size.y-4),wall.position+Vector2(j+8,4),Color("c5954e"),6)
 
 func boxes() -> void:
+    field.refresh()
     label(field.space.door+Vector2(0,70),"车门  ·  撤离点",MINT)
     var mark := Space.point(field.level.claw_mark)
     if field.sees(mark):
@@ -216,6 +217,7 @@ func actors(aim: Vector2, progress: float, reduce_flash: bool) -> void:
         c.draw_polyline(PackedVector2Array([p+Vector2(-7,-35),p+Vector2(7,-35),p+Vector2(6,-26),p+Vector2(0,-22),p+Vector2(-6,-26),p+Vector2(-7,-35)]),MINT,2)
 
 func warnings() -> void:
+    field.refresh()
     for e in field.run.enemies:
         if e.defeated or not field.sees(e.position):
             continue
@@ -246,6 +248,8 @@ func warnings() -> void:
         label(p+Vector2.UP*31,"!",RED,19)
 
 func squad_overlay(squad,reduce: bool) -> void:
+    field.refresh()
+    squad.refresh()
     for a in squad.team:
         var p:Vector2=a.position
         var main:bool=a.id==field.lead.id

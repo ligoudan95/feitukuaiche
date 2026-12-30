@@ -524,7 +524,7 @@ func _update_interaction_hint() -> void:
 	if battle.space.safe(player_position):
 		risk = "车门保护区 · 禁射"
 	objective_label.text = risk + "    /    " + next+"     ·     "+("原地防守" if squad.defend else "跟随")+("  停火" if squad.silent else "  自动射击")+"   %.2f kg"%(squad.weight()/1000.0)
-	interaction_label.text = App.hint("controls")
+	interaction_label.text = App.controls.hint(App.data_registry.label("controls"),App.using_pad)
 	var box: Dictionary = App.exploration_service.nearby_container(player_position).duplicate(true)
 	if not box.is_empty():
 		var rewards: Dictionary = box.rewards.duplicate()
@@ -539,6 +539,9 @@ func _update_interaction_hint() -> void:
 		if box.requires_companion_id != "":
 			action = "按住 " + action + "  %.1f 秒" % settings.unlock_seconds
 		interaction_label.text = action + "    " + text.describe_resources(rewards) + "  %.2f kg" % weight + ("  仓库不足" if full else "")
+		if box.get("display_name", "") == "货架箱 · 旧档缺件补给":
+			var shortage := maxi(0, int(box.rewards.get("mechanical_part", 0)) - int(run.temporary_inventory.get("mechanical_part", 0)))
+			interaction_label.text += "  旧存档补齐任务缺口 ×%d" % shortage
 
 		if box.requires_companion_id!="" and not squad.unlock:
 			interaction_label.text="维修棚上锁 · 需要可行动的麦或林岚装备开锁器"

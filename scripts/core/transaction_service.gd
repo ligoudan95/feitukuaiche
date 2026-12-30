@@ -123,7 +123,10 @@ static func execute(state: Dictionary, id: String, owners: Array, operation: Cal
         if not working.has(key):
             return {"ok": false, "error": "领域操作不能移除根状态 " + str(key)}
     if changes.is_empty():
-        return result.duplicate(true) if state==before else {"ok":false,"error":"领域操作期间原状态已变动"}
+        if state!=before:return {"ok":false,"error":"领域操作期间原状态已变动"}
+        var unchanged:Dictionary=result.duplicate(true)
+        unchanged.ok=true
+        return unchanged
     var tx = new(state)
     var preview: Dictionary = tx.prepare(id, expected, changes, result, true)
     return tx.commit(id) if preview.ok else preview

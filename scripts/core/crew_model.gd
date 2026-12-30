@@ -221,6 +221,13 @@ func treat(id: String, free: bool) -> String:
     return preload("res://scripts/core/medical_service.gd").treat(self, id, free)
 
 
+func person(id:String)->Dictionary:
+    return state.crew[id].duplicate(true)
+func run_counter()->int:
+    return int(state.run_counter)
+func visit_snapshot()->Dictionary:
+    return state.visit.duplicate(true)
+
 func character_ids() -> Array:
     return db.get_table("protagonists").keys() + db.get_table("companions").keys()
 

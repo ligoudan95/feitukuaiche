@@ -144,7 +144,14 @@ func boundaries() -> void:
     test(request.ok and c.state == candidate_before, "生成结算候选修改永久状态")
     x.state.crew.lead_lan.health -= 1
     var rejected: Dictionary = x.extract()
-    test(not rejected.ok and x.is_active() and x.state.crew.lead_lan.health == candidate_before.crew.lead_lan.health - 1, "探索中永久状态变化未拒绝结算")
+    test(
+        (
+            not rejected.ok
+            and x.is_active()
+            and x.state.crew.lead_lan.health == candidate_before.crew.lead_lan.health - 1
+        ),
+        "探索中永久状态变化未拒绝结算"
+    )
     x.state.crew.lead_lan.health += 1
     # Snapshot input isolation also applies to rows modified by config previews.
     c.registry.get_row("weapons", "smg_basic").damage = "999"
@@ -177,6 +184,29 @@ func packs() -> void:
     var clone: Dictionary = data.row_snapshot("weapons", "fieldkit:carbine")
     clone.damage = "99"
     test(data.get_row("weapons", "fieldkit:carbine").damage == "18", "扩展查询返回可写引用")
+    var same_fingerprint: Dictionary = m.duplicate(true)
+    same_fingerprint.tables.weapons[0].fields = {
+        "damage": 18.0, "range_meters": 16.0, "fire_interval_seconds": 0.32, "display_name": "短卡宾枪"
+    }
+    var equivalent_path := write_pack("equivalent", same_fingerprint)
+    var canonical_ok: bool = data.load_packs([equivalent_path])
+    var digest_before: String = data.content_lock[0].digest
+    var digest_equivalent: String = Loader.canonical(same_fingerprint).sha256_text()
+    var digest_source: String = Loader.canonical(m).sha256_text()
+
+    test(
+        (
+            canonical_ok
+            and digest_before == digest_equivalent
+            and digest_before == Loader.canonical(m).sha256_text()
+        ),
+        "对象键顺序与整数浮点等价未规范化"
+    )
+    var whitespace_path := write_pack("whitespace", same_fingerprint)
+    test(
+        data.load_packs([whitespace_path]) and data.content_lock[0].digest == digest_before,
+        "清单 JSON 字段空白改变了内容摘要"
+    )
     var original: Dictionary = data.content_snapshot()
     var bad: Dictionary = m.duplicate(true)
     bad.tables.weapons[0].id = "smg_basic"
@@ -245,22 +275,33 @@ func packs() -> void:
     var modslot = SaveServiceScript.new(data)
     var baseslot = SaveServiceScript.new(_new_context().registry)
     test(modslot.path != baseslot.path and modslot.path.begins_with("user://demo_mod_"), "MOD 默认档与基础档未隔离")
-    var patch_a={"schema":1,"api":1,"id":"patch_a","version":"1.0.0","requires":{},"overrides":["weapons/rifle_basic"],"tables":{"weapons":[{"id":"rifle_basic","extends":"rifle_basic","fields":{"damage":23}}]}}
-    var patch_b=patch_a.duplicate(true)
-    patch_b.id="patch_b"
-    var path_a:=write_pack("patch_a",patch_a)
-    var path_b:=write_pack("patch_b",patch_b)
-    var base_lock:Array=data.content_lock.duplicate(true)
-    test(not data.load_packs([path_a,path_b]) and base_lock==data.content_lock,"独立包冲突未拒绝或改变锁")
-    patch_b.requires={"patch_a":"1.0.0"}
-    var path_b_ordered:=write_pack("patch_b_ordered",patch_b)
-    test(data.load_packs([path_b_ordered,path_a]) and data.get_row("weapons","rifle_basic").damage=="23","显式依赖的覆盖无法组合")
-    test(data.load_packs([path]),"冲突测试后无法恢复示例包")
-    var enable_file:=write_pack("enabled",{"enabled":["../escape"]})
-    test(not Loader.enabled(enable_file).ok,"路径形式的启用包未拒绝")
-    var repeated_enable:=write_pack("repeat_enable",{"enabled":["fieldkit","fieldkit"]})
-    test(not Loader.enabled(repeated_enable).ok,"重复启用包未拒绝")
-    for extra in [path_a,path_b,path_b_ordered,enable_file,repeated_enable]:
+    var patch_a = {
+        "schema": 1,
+        "api": 1,
+        "id": "patch_a",
+        "version": "1.0.0",
+        "requires": {},
+        "overrides": ["weapons/rifle_basic"],
+        "tables": {"weapons": [{"id": "rifle_basic", "extends": "rifle_basic", "fields": {"damage": 23}}]}
+    }
+    var patch_b = patch_a.duplicate(true)
+    patch_b.id = "patch_b"
+    var path_a := write_pack("patch_a", patch_a)
+    var path_b := write_pack("patch_b", patch_b)
+    var base_lock: Array = data.content_lock.duplicate(true)
+    test(not data.load_packs([path_a, path_b]) and base_lock == data.content_lock, "独立包冲突未拒绝或改变锁")
+    patch_b.requires = {"patch_a": "1.0.0"}
+    var path_b_ordered := write_pack("patch_b_ordered", patch_b)
+    test(
+        data.load_packs([path_b_ordered, path_a]) and data.get_row("weapons", "rifle_basic").damage == "23",
+        "显式依赖的覆盖无法组合"
+    )
+    test(data.load_packs([path]), "冲突测试后无法恢复示例包")
+    var enable_file := write_pack("enabled", {"enabled": ["../escape"]})
+    test(not Loader.enabled(enable_file).ok, "路径形式的启用包未拒绝")
+    var repeated_enable := write_pack("repeat_enable", {"enabled": ["fieldkit", "fieldkit"]})
+    test(not Loader.enabled(repeated_enable).ok, "重复启用包未拒绝")
+    for extra in [equivalent_path, path_a, path_b, path_b_ordered, enable_file, repeated_enable]:
         DirAccess.remove_absolute(ProjectSettings.globalize_path(extra))
     var state: Dictionary = data.get_document("initial_state").state.duplicate(true)
     var model = preload("res://scripts/core/crew_model.gd").new(data, state)
