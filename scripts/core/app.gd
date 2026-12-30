@@ -178,6 +178,14 @@ func dismiss_report() -> Dictionary:
 		return {"ok": true}
 	return autosave()
 
+func resolve_pending_settlement() -> Dictionary:
+	if exploration_service == null:
+		return {"ok": false, "error": "探索服务未初始化"}
+	var result: Dictionary = exploration_service.resolve_pending_settlement(true)
+	if not result.ok:
+		return result
+	return save_game()
+
 func apply_controls() -> void:
 	controls.apply_bindings()
 	display.apply(controls.values)

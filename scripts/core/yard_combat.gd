@@ -59,6 +59,8 @@ func sees(p: Vector2) -> bool:
     return lead.position.distance_squared_to(p) <= sight_radius*sight_radius and space.obstruction(lead.position,p) == INF
 
 func register_body(e: Dictionary, source: String, owner: String, searched := false) -> void:
+    if run.drops.has(e.id):
+        return
     e.health = 0
     e.defeated = true
     e.mode = "dead"
@@ -78,12 +80,16 @@ func restore_bodies(record: Dictionary) -> void:
         e.position = Vector2(saved.x,saved.y)
         e.face = Vector2.from_angle(saved.angle)
         register_body(e,saved.source,saved.owner,saved.searched)
+        if saved.get("remaining", {}) is Dictionary:
+            run.drops[id].rewards = saved.remaining.duplicate(true)
+            run.drops[id].searched = run.drops[id].rewards.is_empty()
 
 func body_record() -> Dictionary:
     var result := {}
     for body in run.drops.values():
         result[body.id] = {"x":body.position.x,"y":body.position.y,"angle":body.face.angle(),
-            "source":body.source,"owner":body.owner,"searched":body.searched}
+            "source":body.source,"owner":body.owner,"searched":body.searched,
+            "remaining":body.rewards.duplicate(true)}
     return result
 
 func enter(p: Vector2) -> void:

@@ -16,18 +16,25 @@ static func prepare(service, failed: bool) -> Dictionary:
             return {"ok": false, "error": "探索期间永久状态发生变化，请恢复整备进度"}
     var run: Dictionary = state.exploration
     var status := "failed" if failed else "extracted"
+    var settlement_id := "%s/%s" % [String(run.get("run_id", "%d:%d" % [int(state.visit.id), int(state.run_counter) + 1])), status]
     var kept: Dictionary = run.temporary_inventory.duplicate()
     if failed:
         var objective: String = battle.level.objective_resource_id
         kept = {}
         if run.temporary_inventory.has(objective):
             kept[objective] = run.temporary_inventory[objective]
-        # Preserve needed parts until M9 adds partial losses and overflow selection.
-        if (
-            state.quests.quest_departure.status != "claimed"
-            and run.temporary_inventory.has("mechanical_part")
-        ):
-            kept.mechanical_part = run.temporary_inventory.mechanical_part
+        var protected_parts := 0
+        if state.quests.quest_departure.status != "claimed":
+            for goal in registry.get_document("quests").quests.quest_departure.objectives:
+                if goal.target_id == "mechanical_part":
+                    protected_parts = maxi(0, int(goal.amount) - inventory.get_amount("mechanical_part"))
+        if run.temporary_inventory.has("mechanical_part"):
+            kept.mechanical_part = mini(int(run.temporary_inventory.mechanical_part), protected_parts)
+        for id in run.temporary_inventory:
+            if id in [objective, "mechanical_part"]:
+                continue
+            var amount: int = int(run.temporary_inventory[id])
+            kept[id] = amount - floori(float(amount) / 2.0)
     var delta: Dictionary = {}
     for key in squad.used:
         delta[key] = -int(squad.used[key])
@@ -64,7 +71,10 @@ static func prepare(service, failed: bool) -> Dictionary:
             "lost": lost,
             "health": summary.crew[Crew.LAN].health,
             "members": summary.stats,
-            "settlement_id": run.run_id
+            "settlement_id": settlement_id,
+            "run_id": run.get("run_id", ""),
+            "visit_id": int(run.get("visit_id", state.visit.id)),
+            "sources": run.get("sources", {}).duplicate(true)
         }
     }
     if not recovery.is_empty():
@@ -74,6 +84,47 @@ static func prepare(service, failed: bool) -> Dictionary:
     candidate.visit = summary.visit
     candidate.run_counter = int(state.run_counter) + 1
     candidate.exploration = {}
+    var warehouse_limit := 0.0
+    for car in candidate.train.get("cars", []):
+        var car_config: Dictionary = registry.get_row("train_car_types", car.get("car_type_id", ""))
+        warehouse_limit += float(car_config.get("base_capacity", 0))
+        for module_id in car.get("installed_modules", []):
+            warehouse_limit += float(registry.get_row("train_modules", module_id).get("capacity_bonus", 0))
+    var warehouse_weight := 0.0
+    for resource_id in candidate.inventory:
+        warehouse_weight += float(registry.get_row("resources", resource_id).get("unit_weight", 0)) * int(candidate.inventory[resource_id])
+    var overflow := {}
+    if warehouse_weight > warehouse_limit:
+        var excess := warehouse_weight - warehouse_limit
+        var ids: Array = kept.keys()
+        ids.reverse()
+        for resource_id in ids:
+            if excess <= 0.000001:
+                break
+            var row: Dictionary = registry.get_row("resources", resource_id)
+            var unit := float(row.get("unit_weight", 0))
+            if unit <= 0 or resource_id == battle.level.objective_resource_id:
+                continue
+            var take := mini(int(candidate.inventory[resource_id]), ceili(excess / unit))
+            if take > 0:
+                overflow[resource_id] = take
+                candidate.inventory[resource_id] -= take
+                excess -= take * unit
+    if not overflow.is_empty():
+        var pending := {
+            "version": 1,
+            "settlement_id": settlement_id,
+            "run_id": run.get("run_id", ""),
+            "overflow": overflow,
+            "candidate": candidate.duplicate(true),
+            "result": result.duplicate(true)
+        }
+        var pending_changes := {"exploration": {}, "pending_settlement": pending}
+        var pending_expected := {}
+        for key in ["exploration", "pending_settlement", "inventory", "crew", "visit", "run_counter", "last_exploration_result"]:
+            pending_expected[key] = {"present": state.has(key), "value": state.get(key)}
+        return {"ok": true, "pending": true, "expected": pending_expected, "changes": pending_changes,
+            "result": {"ok": true, "pending": true, "settlement_id": settlement_id}}
     var keys := [
         "inventory",
         "crew",

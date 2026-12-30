@@ -45,6 +45,12 @@ if ($LASTEXITCODE -ne 0 -or $squad -notmatch "M8 checks: [1-9][0-9]*, failures: 
     throw "M8 小队专项验证失败"
 }
 
+$m9 = (& $GodotPath --headless --path (Get-Location).Path --script res://tests/run_m9_tests.gd 2>&1 | Out-String)
+Write-Output $m9
+if ($LASTEXITCODE -ne 0 -or $m9 -notmatch "M9 checks: [1-9][0-9]*, failures: 0" -or $m9 -match "ERROR:|instances were leaked") {
+    throw "M9 搜刮、负重与结算专项验证失败"
+}
+
 $architecture = (& $GodotPath --headless --path (Get-Location).Path --script res://tests/run_architecture_tests.gd 2>&1 | Out-String)
 Write-Output $architecture
 if ($LASTEXITCODE -ne 0 -or $architecture -notmatch "M8.5 checks: [1-9][0-9]*, failures: 0" -or $architecture -match "ERROR:|instances were leaked") {

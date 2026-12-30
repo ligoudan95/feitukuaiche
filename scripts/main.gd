@@ -57,7 +57,7 @@ func _restore_page() -> void:
 	summary_origin = "train"
 	prepared = {}
 	reward_id = ""
-	page = "summary" if App.exploration_service.report_pending() else "train"
+	page = "settlement" if App.exploration_service.has_pending_settlement() else ("summary" if App.exploration_service.report_pending() else "train")
 
 func _build_ui() -> void:
 	var background := ColorRect.new()
@@ -151,7 +151,7 @@ func _refresh() -> void:
 		names[id] = App.data_registry.get_row("train_modules", id).display_name
 	for i in App.train_service.get_cars().size():
 		cars.append(App.train_service.get_car_summary(i))
-	var locked: bool = pending or moving or App.exploration_service.report_pending()
+	var locked: bool = pending or moving or App.exploration_service.report_pending() or App.exploration_service.has_pending_settlement()
 	profile.update_train(cars, names, locked)
 	if moving:
 		page = "moving"
@@ -214,6 +214,8 @@ func _refresh_panel() -> void:
 			_show_preparation()
 		"summary":
 			_show_summary()
+		"settlement":
+			_show_pending_settlement()
 		"reward":
 			_show_reward()
 		"outlook":
@@ -557,6 +559,24 @@ func _show_summary() -> void:
 			_add_button(actions, "继续找零件", _show_page.bind("prepare"))
 		_:
 			_add_button(actions, "继续寻图", _show_page.bind("prepare"))
+
+func _show_pending_settlement() -> void:
+	var pending: Dictionary = App.exploration_service.pending_settlement()
+	_heading(side, "结算待选")
+	_note(side, "本次结算超过列车仓容。请确认放弃超出的物资，确认后才会写入本次结果。")
+	for id in pending.get("overflow", {}):
+		var row: Dictionary = App.data_registry.get_row("resources", id)
+		_note(side, "放弃 %s × %d" % [row.get("display_name", id), int(pending.overflow[id])])
+	back_button.text = "返回结算待选"
+	_add_button(actions, "确认结算并放弃超出物资", _resolve_pending_settlement)
+
+func _resolve_pending_settlement() -> void:
+	var result: Dictionary = App.resolve_pending_settlement()
+	if result.ok:
+		page = "summary"
+		_refresh()
+	else:
+		status_label.text = result.get("error", "结算失败")
 
 func _open_reward() -> void:
 	for quest in App.quest_service.get_all_statuses():

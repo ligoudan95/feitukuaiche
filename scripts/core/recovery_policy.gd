@@ -40,6 +40,15 @@ static func calculate(session, failed: bool) -> Dictionary:
             "health": person.health, "injury": person.injury, "spent": a.spent, "revived": a.revived
         }
     visit.opened = run.cleared_containers.duplicate()
+    visit["map_id"] = run.map_id
+    visit["container_rewards"] = {}
+    for box in run.get("containers", []):
+        if not box.get("rewards", {}).is_empty():
+            visit.container_rewards[box.id] = box.rewards.duplicate(true)
+    for id in run.get("drops", {}):
+        var drop: Dictionary = run.drops[id]
+        if not drop.get("rewards", {}).is_empty():
+            visit.container_rewards[id] = drop.rewards.duplicate(true)
     if "shelf_crate" in visit.opened:
         visit.erase("legacy_parts")
     visit.enemies = {}

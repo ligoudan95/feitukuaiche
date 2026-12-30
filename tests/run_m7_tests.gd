@@ -346,7 +346,7 @@ func corpse_loot() -> void:
     check(battle.actors[dog.id].defeated and service.interact(battle.lead.position).ok and state.exploration.temporary_inventory.scrap == 1,"未搜尸体重进丢失")
     var scrap: int = state.inventory.scrap
     service.fail_exploration()
-    check(state.inventory.scrap == scrap and state.last_exploration_result.report.lost.scrap == 1,"倒地错误保留搜身物资")
+    check(state.inventory.scrap == scrap + 1 and state.last_exploration_result.report.lost.get("scrap", 0) == 0,"倒地物资按半数损失")
     for id in service.crew.roster():
         service.crew.treat(id,true)
     service.start_exploration("old_yard")
@@ -489,7 +489,8 @@ func interaction() -> void:
     check(service.interact(battle.lead.position).ok and dog.mode == "alert" and not dog.defeated,"侧门未击杀拾取及警戒")
     start(Vector2(520,180))
     service.state.inventory.medical_supply = 99
-    check(not service.interact(battle.lead.position).ok and run.cleared_containers.is_empty() and run.temporary_inventory.is_empty(),"满仓误清箱")
+    var partial := service.interact(battle.lead.position)
+    check(partial.ok and run.cleared_containers.is_empty() and run.temporary_inventory.get("mechanical_part", 0) > 0,"部分拾取未保留可用物资")
     battle.enter(Vector2(110,270))
     check(service.extract().ok,"满仓无法提前返回")
     start(Vector2(760,360))

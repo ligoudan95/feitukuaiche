@@ -14,6 +14,7 @@ static func valid(db, state: Dictionary, ids: Array, cooldown: Callable, whole: 
         or not v.get("recovered") is Array
         or not v.get("opened") is Array
         or not v.get("enemies") is Dictionary
+        or (v.has("container_rewards") and not v.container_rewards is Dictionary)
     ):
         return false
     var maps: Dictionary = db.get_document("explorations").maps
@@ -53,6 +54,15 @@ static func valid(db, state: Dictionary, ids: Array, cooldown: Callable, whole: 
     for id in v.opened:
         if not map.containers.any(func(box): return box.id == id) or v.opened.count(id) > 1:
             return false
+    if v.has("container_rewards"):
+        for id in v.container_rewards:
+            if not map.containers.any(func(box): return box.id == id) and not map.enemies.any(func(enemy): return enemy.id == id):
+                return false
+            if not v.container_rewards[id] is Dictionary:
+                return false
+            for resource_id in v.container_rewards[id]:
+                if not db.get_table("resources").has(resource_id) or not whole.call(v.container_rewards[id][resource_id]) or v.container_rewards[id][resource_id] <= 0:
+                    return false
     for id in v.cooldowns:
         if (
             id not in ids

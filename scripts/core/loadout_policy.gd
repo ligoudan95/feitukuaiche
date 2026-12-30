@@ -24,6 +24,17 @@ static func weight(cargo: Dictionary, resources: Dictionary) -> int:
     return result
 
 
+static func available_capacity(current_weight: int, capacity: int) -> int:
+    return maxi(0, capacity - current_weight)
+
+
+static func max_amount_for_weight(resource: Dictionary, available_grams: int) -> int:
+    var grams_per_unit := grams(resource)
+    if grams_per_unit <= 0:
+        return 2147483647
+    return maxi(0, floori(float(available_grams) / grams_per_unit))
+
+
 static func carry(requested: Dictionary, available: Dictionary) -> Dictionary:
     var out: Dictionary = requested.duplicate()
     for id in out:

@@ -131,8 +131,20 @@ func validate(loaded: Dictionary, slot: String) -> bool:
     if (
         not loaded.get("last_exploration_result", {}) is Dictionary
         or not loaded.get("cleared_exploration_maps", []) is Array
+        or not loaded.get("pending_settlement", {}) is Dictionary
     ):
         return false
+    var pending_record: Dictionary = loaded.get("pending_settlement", {})
+    if not pending_record.is_empty():
+        if pending_record.get("version") != 1 or not pending_record.get("settlement_id") is String or pending_record.settlement_id.is_empty():
+            return false
+        if not pending_record.get("overflow") is Dictionary or not pending_record.get("candidate") is Dictionary:
+            return false
+        if not loaded.exploration.is_empty():
+            return false
+        for resource_id in pending_record.overflow:
+            if not registry.get_table("resources").has(resource_id) or not _whole(pending_record.overflow[resource_id]) or pending_record.overflow[resource_id] <= 0:
+                return false
     var last: Dictionary = loaded.get("last_exploration_result", {})
     if last.has("report"):
         var report: Variant = last.report
@@ -152,6 +164,10 @@ func validate(loaded: Dictionary, slot: String) -> bool:
             or not _whole(report.get("health"))
             or not report.get("lost") is Dictionary
         ):
+            return false
+        if report.has("settlement_id") and (not report.settlement_id is String or report.settlement_id.is_empty()):
+            return false
+        if report.has("run_id") and (not report.run_id is String or report.run_id.is_empty()):
             return false
         if (
             report.health <= 0
@@ -206,6 +222,12 @@ func _valid_corpses(record: Variant, travel: int) -> bool:
             or not body.get("owner") is String
         ):
             return false
+        if body.has("remaining"):
+            if not body.remaining is Dictionary:
+                return false
+            for resource_id in body.remaining:
+                if not registry.get_table("resources").has(resource_id) or not _whole(body.remaining[resource_id]) or body.remaining[resource_id] <= 0:
+                    return false
         if not _number(body.get("x")) or not _number(body.get("y")) or not _number(body.get("angle")):
             return false
         var point := Vector2(body.x, body.y)
