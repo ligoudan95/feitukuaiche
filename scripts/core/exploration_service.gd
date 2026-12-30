@@ -17,7 +17,7 @@ func get_config(map_id: String) -> Dictionary:
 func is_active() -> bool:
     return not state.get("exploration", {}).is_empty() and state.get("exploration", {}).get("status", "") == "active"
 
-func start_exploration(map_id: String) -> Dictionary:
+func check_entry(map_id: String) -> Dictionary:
     if is_active():
         return {"ok": false, "error": "已有探索正在进行"}
     if String(state.get("current_node_id", "")) != map_id:
@@ -33,6 +33,13 @@ func start_exploration(map_id: String) -> Dictionary:
             var required: String = container.get("requires_companion_id", "")
             if not required.is_empty() and not state.active_companions.has(required):
                 return {"ok": false, "error": "维修棚上锁，请先让%s出战" % registry.get_row("companions", required).display_name}
+    return {"ok": true, "has_objective": has_objective}
+
+func start_exploration(map_id: String) -> Dictionary:
+    var entry := check_entry(map_id)
+    if not entry.ok:
+        return entry
+    var config := get_config(map_id)
     var enemies: Array = []
     for enemy in config.get("enemies", []):
         var copy: Dictionary = enemy.duplicate(true)
@@ -47,7 +54,7 @@ func start_exploration(map_id: String) -> Dictionary:
         "temporary_inventory": {},
         "cleared_containers": [],
         "defeated_enemies": [],
-        "objective_item_obtained": has_objective,
+        "objective_item_obtained": entry.has_objective,
         "player_health": state.player_health,
         "enemies": enemies,
         "projectiles": [],

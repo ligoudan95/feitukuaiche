@@ -17,6 +17,7 @@ func load_all() -> bool:
     for document_name in JSON_FILES:
         _load_json(document_name)
     _validate_m1_contract()
+    _validate_refits()
     _validate_m4_contract()
     _validate_feedback()
     return errors.is_empty()
@@ -158,6 +159,32 @@ func _validate_m1_contract() -> void:
         for field in ["weight", "power_draw", "structure_bonus", "capacity_bonus", "travel_fuel_multiplier", "repair_cost_scrap", "repair_cost_parts", "install_cost_credit", "install_cost_scrap", "install_cost_parts"]:
             if not _is_number(row.get(field, "")):
                 errors.append("train_modules.%s.%s must be numeric" % [row_id, field])
+
+func _validate_refits() -> void:
+    var initial: Dictionary = get_document("initial_state").get("state", {})
+    var rules: Variant = initial.get("rules")
+    var rate: Variant = rules.get("module_remove_refund_rate") if rules is Dictionary else null
+    if not (rate is float or rate is int) or not is_finite(rate) or rate < 0 or rate > 1:
+        errors.append("initial_state.state.rules.module_remove_refund_rate must be in [0,1]")
+    var slot_types := {}
+    for id in get_table("train_car_types"):
+        var car := get_row("train_car_types", id)
+        var count := str(car.get("install_slots", ""))
+        if not count.is_valid_int() or int(count) <= 0:
+            errors.append("train_car_types.%s.install_slots must be a positive integer" % id)
+        var slots := str(car.get("allowed_slot_types", "")).split(";", false)
+        if slots.is_empty():
+            errors.append("train_car_types.%s.allowed_slot_types is empty" % id)
+        for slot in slots:
+            slot_types[slot] = true
+    for id in get_table("train_modules"):
+        var module := get_row("train_modules", id)
+        if not slot_types.has(module.get("slot_type")):
+            errors.append("train_modules.%s.slot_type has no compatible car" % id)
+        for field in ["install_cost_credit", "install_cost_scrap", "install_cost_parts"]:
+            var value := str(module.get(field, ""))
+            if not value.is_valid_int() or int(value) < 0:
+                errors.append("train_modules.%s.%s must be a nonnegative integer" % [id, field])
 
 func _is_number(value: Variant) -> bool:
     if value is int or value is float:

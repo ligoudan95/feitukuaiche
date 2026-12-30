@@ -19,7 +19,9 @@ func get_car(index: int) -> Dictionary:
     return cars[index]
 
 func get_car_summary(index: int) -> Dictionary:
-    var car: Dictionary = get_car(index)
+    return _summarize(get_car(index))
+
+func _summarize(car: Dictionary) -> Dictionary:
     var config: Dictionary = registry.get_row("train_car_types", car.get("car_type_id", ""))
     var installed: Array = car.get("installed_modules", [])
     var structure := float(config.get("base_structure", 0))
@@ -73,7 +75,21 @@ func get_module_cost(module_id: String) -> Dictionary:
         "mechanical_part": int(module.get("install_cost_parts", 0))
     }
 
+func compatible_modules(index: int) -> Array[String]:
+    var car_type: Dictionary = registry.get_row("train_car_types", get_car(index).get("car_type_id", ""))
+    var slots := String(car_type.get("allowed_slot_types", "")).split(";", false)
+    var result: Array[String] = []
+    for id in registry.get_table("train_modules"):
+        if registry.get_row("train_modules", id).slot_type in slots:
+            result.append(id)
+    return result
+
+func _docked() -> bool:
+    return state.get("pending_travel", {}).is_empty() and state.get("exploration", {}).is_empty()
+
 func can_install(index: int, module_id: String) -> Dictionary:
+    if not _docked():
+        return {"ok": false, "error": "请在列车停靠后改造"}
     var car := get_car(index)
     var car_config: Dictionary = registry.get_row("train_car_types", car.get("car_type_id", ""))
     var module: Dictionary = registry.get_row("train_modules", module_id)
@@ -86,8 +102,7 @@ func can_install(index: int, module_id: String) -> Dictionary:
         return {"ok": false, "error": "安装格已满"}
     if installed.has(module_id):
         return {"ok": false, "error": "同一车厢不能重复安装该模块"}
-    var allowed_types: Array = String(car_config.get("allowed_slot_types", "")).split(";", false)
-    if not allowed_types.has(module.get("slot_type", "")):
+    if module_id not in compatible_modules(index):
         return {"ok": false, "error": "该车厢不支持此模块类型"}
     var cost: Dictionary = get_module_cost(module_id)
     if not inventory.can_afford(cost):
@@ -107,22 +122,63 @@ func install_module(index: int, module_id: String) -> Dictionary:
     cars[index]["installed_modules"] = installed_modules
     return {"ok": true, "car_index": index, "module_id": module_id, "cost": check.get("cost", {})}
 
-func remove_module(index: int, module_id: String) -> Dictionary:
+func _refund(module_id: String) -> Dictionary:
+    var refund := get_module_cost(module_id)
+    for id in refund:
+        refund[id] = floori(refund[id] * float(state.rules.module_remove_refund_rate))
+    return refund
+
+func can_remove(index: int, module_id: String) -> Dictionary:
+    if not _docked():
+        return {"ok": false, "error": "请在列车停靠后改造"}
     var car := get_car(index)
     var installed: Array = car.get("installed_modules", [])
-    var module_index := installed.find(module_id)
-    if module_index < 0:
+    if module_id not in installed:
         return {"ok": false, "error": "车厢没有安装该模块"}
-    var refund: Dictionary = get_module_cost(module_id)
-    var refund_rate := float(state.get("rules", {}).get("module_remove_refund_rate", 0.5))
+    var refund := _refund(module_id)
     for resource_id in refund:
-        refund[resource_id] = int(floor(float(refund[resource_id]) * refund_rate))
         if not inventory.can_change(resource_id, int(refund[resource_id])):
             return {"ok": false, "error": "返还资源超过堆叠上限"}
-    installed.remove_at(module_index)
-    for resource_id in refund:
-        inventory.add(resource_id, int(refund[resource_id]))
-    return {"ok": true, "car_index": index, "module_id": module_id, "refund": refund}
+    return {"ok": true, "refund": refund}
+
+func remove_module(index: int, module_id: String) -> Dictionary:
+    var check := can_remove(index, module_id)
+    if not check.ok:
+        return check
+    get_car(index).installed_modules.erase(module_id)
+    for id in check.refund:
+        inventory.add(id, check.refund[id])
+    return {"ok": true, "car_index": index, "module_id": module_id, "refund": check.refund}
+
+func preview_change(index: int, module_id: String, removing: bool) -> Dictionary:
+    var car := get_car(index).duplicate(true)
+    var module: Dictionary = registry.get_row("train_modules", module_id)
+    if car.is_empty() or module.is_empty():
+        return {"ok": false, "error": "车厢或模块不存在"}
+    var check := can_remove(index, module_id) if removing else can_install(index, module_id)
+    var cost := get_module_cost(module_id)
+    var change := _refund(module_id) if removing else cost
+    var amounts := {}
+    for id in change:
+        var current: int = inventory.get_amount(id)
+        var after: int = current + (change[id] if removing else -change[id])
+        amounts[id] = {"before": current, "after": after, "missing": maxi(0, -after)}
+    if removing:
+        car.installed_modules.erase(module_id)
+    elif module_id not in car.installed_modules:
+        car.installed_modules.append(module_id)
+    return {"ok": check.ok, "error": check.get("error", ""), "index": index, "module_id": module_id,
+        "removing": removing, "before": get_car_summary(index), "after": _summarize(car),
+        "amounts": amounts, "cost": cost, "locked": module_id not in state.unlocked_modules}
+
+func commit_change(preview: Dictionary) -> Dictionary:
+    if not preview.get("ok", false):
+        return {"ok": false, "error": "请选择可执行的改造"}
+    if preview != preview_change(preview.index, preview.module_id, preview.removing):
+        return {"ok": false, "error": "车厢或库存已变化，请重新预览"}
+    if preview.removing:
+        return remove_module(preview.index, preview.module_id)
+    return install_module(preview.index, preview.module_id)
 
 func restore_condition(rate: float) -> void:
     for car in get_cars():

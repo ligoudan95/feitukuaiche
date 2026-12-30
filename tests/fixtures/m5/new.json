@@ -1,0 +1,70 @@
+{
+  "content_version": 2.0,
+  "save_structure_version": 2,
+  "state": {
+    "active_companions": [
+      "engineer_mai",
+      "scout_ren"
+    ],
+    "content_version": 2.0,
+    "current_node_id": "ash_station",
+    "inventory": {
+      "ammo": 60.0,
+      "credit": 300.0,
+      "electronic_part": 0.0,
+      "mechanical_part": 6.0,
+      "medical_supply": 3.0,
+      "railway_map": 0.0,
+      "scrap": 18.0
+    },
+    "last_travel_event": {},
+    "pending_travel": {},
+    "player_health": 100,
+    "quests": {
+      "quest_departure": {
+        "status": "active"
+      }
+    },
+    "rules": {
+      "module_remove_refund_rate": 0.5
+    },
+    "train": {
+      "cars": [
+        {
+          "car_type_id": "cargo",
+          "condition": 1.0,
+          "installed_modules": [
+            "shelf_rack"
+          ]
+        },
+        {
+          "car_type_id": "workshop",
+          "condition": 1.0,
+          "installed_modules": []
+        }
+      ],
+      "fuel_amount": 30.0
+    },
+    "travel_counter": 0.0,
+    "travel_history": [],
+    "unlocked_modules": [
+      "shelf_rack",
+      "distiller",
+      "refrigerator",
+      "map_table",
+      "armor_plate",
+      "repair_crane",
+      "medical_bed",
+      "ammo_bench",
+      "lookout_post",
+      "smoke_launcher"
+    ],
+    "unlocked_nodes": [
+      "ash_station",
+      "old_yard"
+    ],
+    "visited_nodes": [
+      "ash_station"
+    ]
+  }
+}

@@ -16,6 +16,9 @@ func _init() -> void:
     _run_test("车厢兼容性", _test_car_compatibility)
     _run_test("拆除返还", _test_remove_refund)
     _run_test("返还失败不改变车厢", _test_remove_refund_capacity_failure)
+    _run_test("改造报价、缺口与重复提交", _test_refit_preview)
+    _run_test("改造在途限制、库存变化与返还上限", _test_refit_invalidation)
+    _run_test("改造配置错误定位", _test_refit_config)
     _run_test("临时存档读写", _test_save_round_trip)
     _run_test("连续存档备份", _test_save_backup)
     _run_test("损坏正式存档回退备份", _test_corrupt_save_fallback)
@@ -130,6 +133,68 @@ func _test_remove_refund() -> Dictionary:
         return {"ok": false, "error": "拆解台拆除失败"}
     if inventory.get_amount("credit") != 280 or inventory.get_amount("scrap") != 15 or inventory.get_amount("mechanical_part") != 4:
         return {"ok": false, "error": "拆除返还计算错误"}
+    return {"ok": true}
+
+func _test_refit_preview() -> Dictionary:
+    var c := _new_context()
+    var train = c.train
+    var bench := "disassembly_bench"
+    var before: Dictionary = c.state.duplicate(true)
+    var locked: Dictionary = train.preview_change(1, bench, false)
+    if locked.ok or not locked.locked or train.commit_change(locked).ok or before != c.state:
+        return {"ok": false, "error": "锁定报价改变了进度"}
+    if bench in train.compatible_modules(0) or bench not in train.compatible_modules(1):
+        return {"ok": false, "error": "车厢候选错位"}
+    c.state.unlocked_modules.append(bench)
+    c.state.inventory.scrap = 2
+    var missing: Dictionary = train.preview_change(1, bench, false)
+    if missing.ok or missing.amounts.scrap.missing != 3 or c.state.inventory.scrap != 2:
+        return {"ok": false, "error": "缺料报价错误"}
+    c.state.inventory.scrap = 18
+    var quote: Dictionary = train.preview_change(1, bench, false)
+    if not quote.ok or quote.after.power_used != 4 or quote.after.weight != 36 or quote.amounts.credit.after != 260:
+        return {"ok": false, "error": "预览结果错误"}
+    if not train.commit_change(quote).ok or train.get_car_summary(1) != quote.after:
+        return {"ok": false, "error": "提交与报价不一致"}
+    before = c.state.duplicate(true)
+    if train.commit_change(quote).ok or c.state != before:
+        return {"ok": false, "error": "重复安装扣款"}
+    var remove: Dictionary = train.preview_change(1, bench, true)
+    if remove.amounts.credit.after != 280 or remove.after.power_used != 0 or c.state != before:
+        return {"ok": false, "error": "拆除返还预览异常"}
+    if not train.commit_change(remove).ok or train.commit_change(remove).ok:
+        return {"ok": false, "error": "重复拆除"}
+    return {"ok": c.state.inventory.credit == 280 and train.get_car_summary(1) == remove.after}
+
+func _test_refit_invalidation() -> Dictionary:
+    var c := _new_context()
+    var train = c.train
+    var quote: Dictionary = train.preview_change(0, "shelf_rack", true)
+    if not quote.ok or quote.after.capacity != 80 or quote.before.capacity != 110:
+        return {"ok": false, "error": "货架容量变化错误"}
+    c.state.inventory.scrap += 1
+    var before: Dictionary = c.state.duplicate(true)
+    if train.commit_change(quote).ok or before != c.state:
+        return {"ok": false, "error": "过期报价生效"}
+    c.state.inventory.scrap = int(c.registry.get_row("resources", "scrap").stack_limit)
+    if train.preview_change(0, "shelf_rack", true).ok:
+        return {"ok": false, "error": "仓库已满仍允许返还"}
+    c.state.inventory.scrap = 18
+    c.travel.start_travel("old_yard")
+    before = c.state.duplicate(true)
+    return {"ok": not train.commit_change(quote).ok and not train.install_module(1, "ammo_bench").ok and before == c.state}
+
+func _test_refit_config() -> Dictionary:
+    var registry = _new_context().registry
+    registry.get_row("train_car_types", "workshop").install_slots = "0"
+    registry.get_row("train_modules", "shelf_rack").slot_type = "missing"
+    registry.get_row("train_modules", "disassembly_bench").install_cost_scrap = "-1"
+    registry.get_document("initial_state").state.rules.module_remove_refund_rate = 2
+    registry._validate_refits()
+    var errors := " / ".join(registry.get_errors())
+    for field in ["workshop.install_slots", "shelf_rack.slot_type", "disassembly_bench.install_cost_scrap", "rules.module_remove_refund_rate"]:
+        if not errors.contains(field):
+            return {"ok": false, "error": "未定位 " + field}
     return {"ok": true}
 
 func _test_save_round_trip() -> Dictionary:

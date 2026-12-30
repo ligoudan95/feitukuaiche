@@ -2,21 +2,18 @@ extends Node
 
 # Route automatic exploration saves and the UI save/load buttons away from player files.
 class TestSave extends "res://scripts/core/save_service.gd":
-    var path := "user://m4_scene_%d" % OS.get_process_id()
-
-    func autosave_blocked() -> bool:
-        return protect_autosave or (FileAccess.file_exists(path) and _read(path).is_empty())
+    var fail_write := false
 
     func save_state(state: Dictionary) -> Dictionary:
-        return save_state_to_paths(state, path, path + ".tmp", path + ".bak")
-
-    func load_state() -> Dictionary:
-        return load_state_from_paths(path, path + ".bak")
+        if fail_write:
+            return {"ok": false, "error": "测试写入失败"}
+        return super.save_state(state)
 
     func cleanup() -> void:
-        for file in [path, path + ".tmp", path + ".bak"]:
-            if FileAccess.file_exists(file):
-                DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+        var folder := DirAccess.open("user://")
+        for file in folder.get_files():
+            if file == path.get_file() or file.begins_with(path.get_file() + "."):
+                folder.remove(file)
 
 var heard: Array[String] = []
 var checks := 0
@@ -24,6 +21,7 @@ var failures: Array[String] = []
 var scene_tree: SceneTree
 
 func _ready() -> void:
+    process_mode = Node.PROCESS_MODE_ALWAYS
     scene_tree = get_tree()
     call_deferred("_run")
 
@@ -36,18 +34,22 @@ func _run() -> void:
         push_error(App.startup_error)
         scene_tree.quit(1)
         return
-    var saves := TestSave.new(App.data_registry)
+    var saves := TestSave.new(App.data_registry, "user://m6_scene_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()])
     App.save_service = saves
     App.sounds.triggered.connect(func(id: String): heard.append(id))
-    App.reset_game()
-    scene_tree.change_scene_to_file("res://scenes/Main.tscn")
+    scene_tree.change_scene_to_file("res://scenes/Title.tscn")
     await scene_tree.process_frame
     await scene_tree.process_frame
+    await _title_checks(saves)
+    await _press("新游戏")
+    await _press("确认覆盖并开始")
     var main_scene: Node = scene_tree.current_scene
     _check(main_scene != null, "Main 场景没有加载")
     _check(_find_button(main_scene, "拆解台") == null, "新游戏不应提前显示拆解台")
     _check(main_scene.guidance_label.text == App.data_registry.label("prepare"), "出发引导缺失")
+    await _train_checks(main_scene, saves)
     if App.debug_available():
+        await _press("调试面板")
         await _press("开发调试")
         _check(App.in_debug() and not App.save_game().ok and not App.load_game().ok, "调试期间未隔离存档")
         await _press("增加资源")
@@ -64,10 +66,11 @@ func _run() -> void:
             _check(App.data_registry != previous, "调试重载失败")
         else:
             _check(not App.debug_command("debug_reload").ok, "禁用重载仍可操作")
+        await _press("铁路图")
         await _press("前往旧货场")
         await _press("寻找替代零件")
-        var profile = main_scene.cars_container.get_child(0).get_child(0)
-        _check(profile.summary.condition < 1.0, "损伤外观状态未更新")
+        _check(main_scene.profile.cars[0].condition < 1.0, "损伤外观状态未更新")
+        await _press("调试面板")
         await _press("修复列车")
         _check(App.train_service.get_car_summary(0).condition == 1.0, "调试修复失败")
         await _press("退出调试并恢复原进度")
@@ -77,12 +80,20 @@ func _run() -> void:
         previous.documents.debug.development_mode = true
     else:
         _check(_find_button(main_scene, "开发调试") == null, "不应显示调试入口")
+    await _press("队伍")
     await _press("出战中  ·  任")
     await _press("休整中  ·  苏")
     _check(App.game_state.active_companions == ["engineer_mai", "medic_su"], "通过界面替换队友失败")
+    await _press("铁路图")
     await _press("前往旧货场")
+    _check(scene_tree.current_scene.profile.blocked and _find_button(scene_tree.current_scene, "工坊车厢").disabled, "断轨期间仍可改造")
+    await _press("暂停")
+    await _press("返回标题")
+    await _press("继续游戏")
+    _check(App.game_state.train.fuel_amount == 25 and not App.game_state.pending_travel.is_empty(), "断轨自动存档续玩异常")
     await _press("派麦抢修")
     _check(App.travel_service.get_current_node_id() == "old_yard", "处理断轨后没有抵达旧货场")
+    await _pause_checks(saves)
     await _press("进入旧货场")
     var level: Node = scene_tree.current_scene
     _check(level != null and level.scene_file_path == "res://scenes/Exploration.tscn", "探索场景没有完成切换")
@@ -113,28 +124,52 @@ func _run() -> void:
     _check(scene_tree.current_scene != null and scene_tree.current_scene.scene_file_path == "res://scenes/Main.tscn", "探索场景无法返回火车界面")
     _check(App.game_state.player_health == 75, "苏的治疗没有写入")
     await _press("读取")
+    await _press("前往任务领奖")
     await _press("领取 · 旧货场寻图")
     _check(App.game_state.inventory.credit == 420, "旧货场奖励错误")
-    await _press("2  工坊车厢")
+    await _press("查看工坊")
     await _press("拆解台")
-    await _press("安装已选择模块")
+    var quote_scene = scene_tree.current_scene
+    var before_install: Dictionary = App.game_state.duplicate(true)
+    await _press("取消预览")
+    _check(quote_scene.profile.focused == 1 and before_install == App.game_state, "取消安装扣料或丢失焦点")
+    await _press("拆解台")
+    var confirm := _find_button(quote_scene, "确认安装")
+    _check(confirm != null and not confirm.disabled and confirm.is_visible_in_tree(), "安装确认不可用")
+    confirm.pressed.emit()
+    confirm.pressed.emit()
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    _check(App.game_state.inventory.credit == 380 and App.game_state.inventory.scrap == 13 and App.game_state.inventory.mechanical_part == 5, "重复确认扣料或装台资源错误")
+    await _click_train(quote_scene.profile, quote_scene.profile.slot_rect(0).get_center())
+    _check(quote_scene.preview.removing and quote_scene.preview.module_id == "disassembly_bench", "安装后挂点未切换为拆除预览")
+    await _press("取消预览")
     _check(App.train_service.get_car(1).installed_modules.has("disassembly_bench"), "未安装拆解台")
-    var installed = scene_tree.current_scene.cars_container.get_child(1).get_child(0)
-    _check(installed.summary.installed_modules.has("disassembly_bench") and scene_tree.current_scene.guidance_label.text == App.data_registry.label("open"), "改造外观或引导未更新")
+    var installed = scene_tree.current_scene.profile.cars[1]
+    _check(installed.installed_modules.has("disassembly_bench") and scene_tree.current_scene.guidance_label.text == App.data_registry.label("open"), "改造外观或引导未更新")
+    await _press("前往铁路图开放红沙")
     _check(_find_button(scene_tree.current_scene, "前往红沙") == null, "不应自动开放红沙")
     await _press("开放红沙中继站")
     await _press("保存")
+    await _press("暂停")
+    await _press("返回标题")
     await _press("新游戏")
+    await _press("取消")
+    await _press("继续游戏")
     await _press("读取")
     _check(App.game_state.inventory.credit == 380 and _find_button(scene_tree.current_scene, "领取 · 旧货场寻图") == null, "读档后重复领取")
     await _press("前往红沙中继站")
     _check(App.travel_service.get_current_node_id() == "red_relay", "没有抵达红沙")
+    await _press("前往任务领奖")
     await _press("领取 · 红沙来讯")
     _check(App.game_state.inventory.electronic_part == 6 and _find_button(scene_tree.current_scene, "领取 · 红沙来讯") == null, "红沙奖励结算异常")
     await _press("保存")
     await _press("读取")
     _check(App.quest_service.claim_reward("quest_red_relay").get("already_claimed", false) and App.game_state.inventory.electronic_part == 6, "红沙奖励读档后重复发放")
+    await _press("暂停")
+    await _press("返回标题")
     await _press("新游戏")
+    await _press("确认覆盖并开始")
     await _press("前往旧货场")
     await _press("派麦抢修")
     await _press("进入旧货场")
@@ -172,6 +207,299 @@ func _run() -> void:
     print("Headless scene validation failed: %d" % failures.size())
     scene_tree.quit(1)
 
+func _key(code: Key, pressed := true, echo := false) -> void:
+    var event := InputEventKey.new()
+    event.physical_keycode = code
+    event.pressed = pressed
+    event.echo = echo
+    scene_tree.root.push_input(event, true)
+
+func _escape() -> void:
+    _key(KEY_ESCAPE)
+    _key(KEY_ESCAPE, false)
+    await scene_tree.process_frame
+
+func _title_checks(saves: TestSave) -> void:
+    _check(App.game_state.is_empty() and _find_button(scene_tree.current_scene, "继续游戏").disabled, "空档自动进入或继续可用")
+    saves.fail_write = true
+    await _press("新游戏")
+    _check(App.game_state.is_empty() and not FileAccess.file_exists(saves.path), "建档失败仍然进入游戏")
+    saves.fail_write = false
+    var new_game := _find_button(scene_tree.current_scene, "新游戏")
+    var point := new_game.get_global_rect().get_center()
+    _left_click_event(point, true)
+    _left_click_event(point, false)
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    _check(App.game_state.current_node_id == "ash_station" and saves.load_state().ok, "无档新游戏未保存")
+    _check(not App.enter_exploration("old_yard").ok and not FileAccess.file_exists(saves.backup), "无效下车请求轮换了存档备份")
+    var focus := _find_button(scene_tree.current_scene, "保存")
+    focus.grab_focus()
+    var start := InputEventJoypadButton.new()
+    start.button_index = JOY_BUTTON_START
+    start.pressed = true
+    scene_tree.root.push_input(start, true)
+    start.pressed = false
+    scene_tree.root.push_input(start, true)
+    _check(scene_tree.paused, "手柄 Start 未暂停")
+    await _escape()
+    _check(not scene_tree.paused and focus.has_focus(), "暂停后未恢复原焦点")
+    await _escape()
+    await _press("返回标题")
+    for fixture in ["new", "departure", "yard", "relay"]:
+        var json := FileAccess.get_file_as_string("res://tests/fixtures/m5/" + fixture + ".json")
+        var file := FileAccess.open(saves.path, FileAccess.WRITE)
+        file.store_string(json)
+        file.close()
+        scene_tree.reload_current_scene()
+        await scene_tree.process_frame
+        await scene_tree.process_frame
+        await _press("新游戏")
+        await _escape()
+        _check(App.game_state.is_empty() and FileAccess.get_file_as_string(saves.path) == json, "取消覆盖修改旧档 " + fixture)
+        await _press("继续游戏")
+        _check(App.game_state == JSON.parse_string(json).state, "M5 读档状态差异 " + fixture)
+        match fixture:
+            "new":
+                _check(_find_button(scene_tree.current_scene, "前往旧货场") != null, "初始档缺少旧货场")
+            "departure":
+                _check(App.game_state.train.fuel_amount == 25 and _find_button(scene_tree.current_scene, "派麦抢修") != null, "未恢复断轨选项")
+            "yard":
+                _check(App.game_state.inventory.credit == 380 and _find_button(scene_tree.current_scene, "前往红沙") != null, "装台档无法前往红沙")
+                await _refit_checks(scene_tree.current_scene, saves)
+            "relay":
+                _check(App.game_state.inventory.electronic_part == 6 and App.quest_service.next_step() == "finish", "红沙进度未保留")
+        await _escape()
+        await _press("返回标题")
+    # The refit round trip created a valid backup. Start the no-recovery case clean.
+    saves.cleanup()
+    var broken := FileAccess.open(saves.path, FileAccess.WRITE)
+    broken.store_string("broken")
+    broken.close()
+    scene_tree.reload_current_scene()
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    _check(_find_button(scene_tree.current_scene, "继续游戏").disabled, "损坏存档可继续")
+    await _press("新游戏")
+    await _press("取消")
+    _check(FileAccess.get_file_as_string(saves.path) == "broken", "取消覆盖仍改写坏档")
+    var backup := FileAccess.open(saves.backup, FileAccess.WRITE)
+    backup.store_string(FileAccess.get_file_as_string("res://tests/fixtures/m5/departure.json"))
+    backup.close()
+    var temp := FileAccess.open(saves.temporary, FileAccess.WRITE)
+    temp.store_string(FileAccess.get_file_as_string("res://tests/fixtures/m5/yard.json"))
+    temp.close()
+    scene_tree.reload_current_scene()
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    await _press("从临时文件恢复")
+    _check(App.game_state.current_node_id == "old_yard" and App.unsaved, "临时文件未优先恢复")
+    await _escape()
+    await _press("返回标题")
+    await _press("确认返回标题")
+    _check(FileAccess.get_file_as_string(saves.path) == "broken" and FileAccess.file_exists(saves.temporary), "未确认保存就改写异常档")
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(saves.temporary))
+    scene_tree.reload_current_scene()
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    await _press("从备份恢复")
+    await _press("派麦抢修")
+    _check(FileAccess.get_file_as_string(saves.path) == "broken" and App.unsaved, "恢复后自动覆盖原件")
+    await _press("读取")
+    _check(App.game_state.current_node_id == "old_yard" and App.unsaved, "读取丢失尚未保存的进度")
+    await _press("进入旧货场")
+    _check(not App.exploration_service.is_active(), "无整备档仍进入战斗")
+    await _press("保存")
+    _check(not App.unsaved and saves.load_state().state.current_node_id == "old_yard", "手动保存没有解除异常保护")
+    var originals := DirAccess.open("user://").get_files()
+    var retained := false
+    for item in originals:
+        if item.begins_with(saves.path.get_file() + ".invalid-"):
+            retained = FileAccess.get_file_as_string("user://" + item) == "broken"
+    _check(retained, "手动修复未保留原始坏档")
+    await _escape()
+    await _press("返回标题")
+    saves.fail_write = true
+    await _press("新游戏")
+    await _press("确认覆盖并开始")
+    _check(App.game_state.is_empty() and saves.load_state().state.current_node_id == "old_yard", "覆盖失败丢失旧进度")
+    saves.fail_write = false
+
+func _refit_checks(main, saves: TestSave) -> void:
+    await _press("2  工坊车厢")
+    await _click_train(main.profile, main.profile.slot_rect(0).get_center())
+    var remove := _find_button(main, "确认拆除")
+    _check(main.preview.amounts.credit.after == 400 and main.preview.amounts.scrap.after == 15, "拆解台返还预览错误")
+    remove.pressed.emit()
+    remove.pressed.emit()
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    _check(App.game_state.inventory.credit == 400 and App.game_state.inventory.scrap == 15 and App.game_state.inventory.mechanical_part == 6, "重复拆除返还异常")
+    # JSON numbers round-trip as floats. Compare both states in the on-disk format.
+    _check(main.profile.cars[1].installed_modules.is_empty() and saves.load_state().state == JSON.parse_string(JSON.stringify(App.game_state)), "拆除后剖面或存档未更新")
+    await _press("铁路图")
+    _check(_find_button(main, "前往红沙").disabled, "拆除后仍可前往红沙")
+    await _escape()
+    await _press("拆解台")
+    var install := _find_button(main, "确认安装").get_global_rect().get_center()
+    _left_click_event(install, true)
+    _left_click_event(install, false)
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    _check(App.game_state.inventory.credit == 360 and main.profile.cars[1].installed_modules == ["disassembly_bench"], "重装失败或报价不符")
+    _check(saves.load_state().state == JSON.parse_string(JSON.stringify(App.game_state)) and App.game_state.inventory.mechanical_part == 3, "重装存档或耗材不符")
+    await _press("读取")
+    _check(main.profile.focused == -1 and main.preview.is_empty() and not _find_button(main, "前往红沙").disabled, "重装后读档未恢复路线")
+
+func _click_train(profile: Control, point: Vector2) -> void:
+    var target := profile.global_position + point
+    _left_click_event(target, true)
+    _left_click_event(target, false)
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+
+func _drag_train(profile: Control, start: Vector2, delta: Vector2) -> void:
+    var target := profile.global_position + start
+    _left_click_event(target, true)
+    var motion := InputEventMouseMotion.new()
+    motion.position = target + delta
+    motion.relative = delta
+    motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+    scene_tree.root.push_input(motion, true)
+    _left_click_event(motion.position, false)
+    await scene_tree.process_frame
+
+func _train_checks(main, saves: TestSave) -> void:
+    var profile = main.profile
+    var before: Dictionary = App.game_state.duplicate(true)
+    var disk := FileAccess.get_file_as_string(saves.path)
+    var window := scene_tree.root
+    var original := window.size
+    for viewport in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1080)]:
+        window.size = viewport
+        for frame in 4:
+            await scene_tree.process_frame
+        var rect := Rect2(Vector2.ZERO, profile.size)
+        print("Train layout ", window.size, " stage ", profile.size, " pan ", profile.max_scroll())
+        _check(main.side_scroll.get_global_rect().end.x <= main.size.x and main.navigation.get_global_rect().end.y <= main.size.y, "面板越界 " + str(viewport))
+        _check(profile.max_scroll() > 0 and rect.has_point(profile.car_rect(1).get_center()), "工坊或横向拖动不可用")
+        await _drag_train(profile, profile.car_rect(1).get_center(), Vector2.LEFT * profile.size.x * 0.5)
+        _check(profile.focused == -1 and is_equal_approx(profile.scroll, profile.max_scroll()), "向左拖动误选或越界")
+        var offset: float = profile.scroll
+        await _click_train(profile, profile.car_rect(1).get_center())
+        _check(profile.focused == 1 and main.page == "car" and rect.encloses(profile.car_rect(1)), "点击工坊未正确聚焦")
+        for slot in profile.cars[1].install_slots:
+            _check(rect.encloses(profile.slot_rect(slot)), "安装挂点不在视口内")
+        await _click_train(profile, profile.slot_rect(0).get_center())
+        _check(main.side.get_node("Install_disassembly_bench").has_focus(), "空位没有聚焦可选设备")
+        await _press("拆解台")
+        _check(main.preview.locked and profile.selected_slot == 0 and _find_button(main, "确认安装") == null, "锁定设备可提交或挂点未高亮")
+        _check(main.actions.get_global_rect().end.x <= main.size.x and main.actions.get_global_rect().end.y <= main.size.y, "操作按钮越界")
+        await _escape()
+        await scene_tree.process_frame
+        _check(not scene_tree.paused and main.preview.is_empty() and main.side.get_node("Install_disassembly_bench").has_focus(), "取消预览未还原焦点")
+        main.side_scroll.scroll_vertical = 40
+        var previous_scroll: int = main.side_scroll.scroll_vertical
+        await _press("仓库")
+        await _escape()
+        await scene_tree.process_frame
+        await scene_tree.process_frame
+        _check(main.page == "car" and profile.focused == 1 and main.side_scroll.scroll_vertical == previous_scroll, "仓库关闭丢失工坊焦点或滚动位置")
+        await _click_train(profile, Vector2(6, 6))
+        _check(profile.focused == -1 and profile.last_car == 1 and is_equal_approx(profile.scroll, offset), "全景丢失车厢或拖动位置")
+        await _drag_train(profile, profile.car_rect(0).get_center(), Vector2.RIGHT * profile.size.x * 0.5)
+        _check(profile.focused == -1 and is_zero_approx(profile.scroll), "向右拖动越界")
+    window.size = original
+    for frame in 4:
+        await scene_tree.process_frame
+    var start: Vector2 = profile.global_position + profile.car_rect(1).get_center()
+    _left_click_event(start, true)
+    window.focus_exited.emit()
+    await _escape()
+    _left_click_event(start, false)
+    _check(profile.focused == -1 and not profile.down, "拖动失焦后触发选车")
+    await _press("车头")
+    await _press("观察位")
+    _check(main.page == "party" and _find_button(main, "出战中  ·  任") != null, "车头观察位无法查看队伍")
+    await _press("工坊车厢")
+    await _press("工坊技师")
+    _check(main.page == "party" and _find_button(main, "出战中  ·  麦") != null, "工坊岗位无法查看队伍")
+    await _escape()
+    await _press("拆解台")
+    await _press("查看解锁任务")
+    await _press("查看铁路图")
+    _check(main.page == "route" and main.profile.focused == 1, "任务跳转丢失工坊")
+    await _escape()
+    _check(main.page == "car" and not scene_tree.paused, "铁路图无法返回工坊")
+    await _escape()
+    await _click_train(profile, profile.car_rect(0).get_center())
+    await _click_train(profile, profile.slot_rect(0).get_center())
+    _check(main.preview.removing and main.preview.module_id == "shelf_rack" and main.preview.amounts.credit.after == 310, "货架挂点或返还预览错误")
+    await _press("取消预览")
+    await _escape()
+    _check(before == App.game_state and disk == FileAccess.get_file_as_string(saves.path), "预览取消改变资源或存档")
+
+func _pause_checks(saves: TestSave) -> void:
+    saves.fail_write = true
+    await _press("进入旧货场")
+    _check(not App.exploration_service.is_active() and App.unsaved, "写盘失败未停留在整备页")
+    await _escape()
+    await _press("返回标题")
+    await _escape()
+    _check(scene_tree.paused and App.unsaved, "关闭退出确认穿透暂停层")
+    await _escape()
+    saves.fail_write = false
+    await _press("保存")
+    await _press("进入旧货场")
+    var level = scene_tree.current_scene
+    var before: Dictionary = saves.load_state().state
+    var hud: Vector2 = level.pause_button.get_global_rect().get_center()
+    _left_click_event(hud, true)
+    _left_click_event(hud, false)
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    _check(scene_tree.paused and App.game_state.inventory.ammo == before.inventory.ammo, "暂停按钮误射")
+    var resume := _find_button(level, "恢复游戏").get_global_rect().get_center()
+    _left_click_event(resume, true)
+    _left_click_event(resume, false)
+    _check(not scene_tree.paused and App.game_state.inventory.ammo == before.inventory.ammo, "恢复按钮穿透开火")
+    scene_tree.root.close_requested.emit()
+    _check(scene_tree.paused and _find_button(level, "确认退出") != null, "未结算关闭窗口缺少风险确认")
+    await _escape()
+    await _escape()
+    var enemy: Dictionary = level.enemies[0]
+    level.player_position = Vector2(enemy.position.x, enemy.position.y) + Vector2.LEFT * 60
+    _key(KEY_D)
+    _left_click_event(level.player_position + Vector2.DOWN * 100, true)
+    _check(level.trigger_held and level.movement_keys.move_right > 0, "未开始持续射击和移动")
+    var frozen: Dictionary = App.game_state.duplicate(true)
+    var position: Vector2 = level.player_position
+    await _escape()
+    _key(KEY_R)
+    _key(KEY_R, false)
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    _check(scene_tree.paused and frozen == App.game_state and level.player_position == position, "暂停仍推进弹道、预警或移动")
+    await _press("返回标题")
+    await _press("取消")
+    _check(scene_tree.paused and not level.trigger_held, "退出取消后丢失暂停或未清除扳机")
+    await _escape()
+    _key(KEY_D, true, true)
+    await scene_tree.process_frame
+    _check(not scene_tree.paused and not level.trigger_held and level.player_position == position and App.game_state.inventory.ammo == frozen.inventory.ammo, "恢复后漏射或移动")
+    _left_click_event(position, false)
+    _key(KEY_D, false)
+    _key(KEY_D)
+    await scene_tree.process_frame
+    _check(level.player_position.x > position.x, "重新按下移动无效")
+    _key(KEY_D, false)
+    scene_tree.root.focus_exited.emit()
+    _check(scene_tree.paused, "失焦未暂停")
+    await _press("返回标题")
+    await _press("确认返回标题")
+    await _press("继续游戏")
+    _check(not scene_tree.paused and App.game_state == before and not App.exploration_service.is_active(), "未结算退出污染整备档")
+
 func _press(caption: String) -> void:
     var button := _find_button(scene_tree.current_scene, caption)
     var enabled := button != null and button.is_visible_in_tree() and not button.disabled
@@ -183,6 +511,8 @@ func _press(caption: String) -> void:
 
 func _find_button(node: Node, text_part: String) -> Button:
     if node == null or node.is_queued_for_deletion():
+        return null
+    if node is CanvasLayer and not node.visible:
         return null
     if node is Button and String((node as Button).text).contains(text_part):
         return node as Button

@@ -1,0 +1,122 @@
+{
+  "content_version": 2.0,
+  "save_structure_version": 2,
+  "state": {
+    "active_companions": [
+      "engineer_mai",
+      "scout_ren"
+    ],
+    "cleared_exploration_maps": [
+      "old_yard"
+    ],
+    "content_version": 2.0,
+    "current_node_id": "red_relay",
+    "exploration": {},
+    "inventory": {
+      "ammo": 60.0,
+      "credit": 380,
+      "electronic_part": 6,
+      "mechanical_part": 5,
+      "medical_supply": 3.0,
+      "railway_map": 1,
+      "scrap": 13
+    },
+    "last_exploration_result": {
+      "objective_item_obtained": true,
+      "recovery": {
+        "after": 100,
+        "before": 100,
+        "boosted": false,
+        "healed": 0
+      },
+      "resources": {
+        "mechanical_part": 4,
+        "railway_map": 1
+      },
+      "status": "extracted"
+    },
+    "last_travel_event": {
+      "damage_rate": 0.0,
+      "option_id": "no_event",
+      "time_seconds": 0
+    },
+    "pending_travel": {},
+    "player_health": 100,
+    "quests": {
+      "quest_departure": {
+        "claimed_at_node": "old_yard",
+        "status": "claimed"
+      },
+      "quest_red_relay": {
+        "claimed_at_node": "red_relay",
+        "status": "claimed"
+      }
+    },
+    "rules": {
+      "module_remove_refund_rate": 0.5
+    },
+    "train": {
+      "cars": [
+        {
+          "car_type_id": "cargo",
+          "condition": 1.0,
+          "installed_modules": [
+            "shelf_rack"
+          ]
+        },
+        {
+          "car_type_id": "workshop",
+          "condition": 1.0,
+          "installed_modules": [
+            "disassembly_bench"
+          ]
+        }
+      ],
+      "fuel_amount": 16
+    },
+    "travel_counter": 2,
+    "travel_history": [
+      {
+        "damage_rate": 0.0,
+        "extra_fuel": 0,
+        "from_node": "ash_station",
+        "fuel_cost": 5,
+        "option_id": "",
+        "to_node": "old_yard",
+        "travel_id": "travel_1"
+      },
+      {
+        "damage_rate": 0.0,
+        "extra_fuel": 0,
+        "from_node": "old_yard",
+        "fuel_cost": 9,
+        "option_id": "no_event",
+        "to_node": "red_relay",
+        "travel_id": "travel_2"
+      }
+    ],
+    "unlocked_modules": [
+      "shelf_rack",
+      "distiller",
+      "refrigerator",
+      "map_table",
+      "armor_plate",
+      "repair_crane",
+      "medical_bed",
+      "ammo_bench",
+      "lookout_post",
+      "smoke_launcher",
+      "disassembly_bench"
+    ],
+    "unlocked_nodes": [
+      "ash_station",
+      "old_yard",
+      "red_relay"
+    ],
+    "visited_nodes": [
+      "ash_station",
+      "old_yard",
+      "red_relay"
+    ]
+  }
+}

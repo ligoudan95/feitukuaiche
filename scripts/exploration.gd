@@ -3,6 +3,7 @@ extends Node2D
 var player_position := Vector2.ZERO
 var mouse_position := Vector2.ZERO
 var trigger_held := false
+var movement_keys := {"move_left": 0.0, "move_right": 0.0, "move_up": 0.0, "move_down": 0.0}
 var flash_time := 0.0
 var flash_direction := Vector2.RIGHT
 const IMPACT_LIFETIME := 0.15
@@ -12,6 +13,7 @@ var objective_label: Label
 var result_label: Label
 var interaction_label: Label
 var extraction_button: Button
+var pause_button: Button
 var scout_hint := ""
 var enemies: Array = []
 var containers: Array = []
@@ -29,13 +31,13 @@ func _ready() -> void:
 	scout_hint = App.companion_service.scout_hint(exploration.map_id)
 	_build_ui()
 	mouse_position = get_local_mouse_position()
-	get_window().focus_exited.connect(_release_trigger)
+	$Pause.paused.connect(_reset_input)
 	queue_redraw()
 
 func _process(delta: float) -> void:
 	if not App.exploration_service.is_active():
 		return
-	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var movement := Vector2(movement_keys.move_right - movement_keys.move_left, movement_keys.move_down - movement_keys.move_up).limit_length()
 	var speed := _player_speed()
 	player_position += movement * speed * delta
 	player_position.x = clamp(player_position.x, 30.0, float(map_config.get("width", 960)) - 30.0)
@@ -51,14 +53,25 @@ func _process(delta: float) -> void:
 func _release_trigger() -> void:
 	trigger_held = false
 
+func _reset_input() -> void:
+	_release_trigger()
+	for action in movement_keys:
+		movement_keys[action] = 0.0
+
 func _input(event: InputEvent) -> void:
+	# Only fresh presses in this scene can initiate movement after a pause.
+	if event.is_echo():
+		return
+	for action in movement_keys:
+		if event.is_action(action):
+			movement_keys[action] = event.get_action_strength(action)
 	if event is InputEventMouse:
 		mouse_position = make_canvas_position_local(event.position)
 	if event.is_action_released("fire"):
 		_release_trigger()
 	elif event.is_action_pressed("fire") and App.exploration_service.is_active():
 		# Ignore presses originating on the HUD, even when dragged back into play.
-		if event is InputEventMouse and extraction_button.get_global_rect().has_point(event.position):
+		if event is InputEventMouse and (extraction_button.get_global_rect().has_point(event.position) or pause_button.get_global_rect().has_point(event.position)):
 			return
 		trigger_held = true
 		_try_fire()
@@ -107,6 +120,12 @@ func _build_ui() -> void:
 	extraction_button.size = Vector2(90, 38)
 	extraction_button.pressed.connect(_try_extract)
 	canvas.add_child(extraction_button)
+	pause_button = Button.new()
+	pause_button.text = "暂停"
+	pause_button.position = Vector2(750, 12)
+	pause_button.size = Vector2(90, 38)
+	pause_button.pressed.connect($Pause.open_pause)
+	canvas.add_child(pause_button)
 
 func _draw() -> void:
 	var width := float(map_config.get("width", 960))
@@ -235,6 +254,9 @@ func _try_interact() -> void:
 		result_label.text = result.error
 
 func _try_extract() -> void:
+	if not App.exploration_service.is_active():
+		_retry_return()
+		return
 	var extraction := _vector_from_dict(map_config.get("extraction", {}))
 	if player_position.distance_to(extraction) > float(map_config.get("extraction", {}).get("radius", 48)):
 		result_label.text = "请返回入口撤离"
@@ -243,9 +265,16 @@ func _try_extract() -> void:
 	if result.get("ok", false):
 		result_label.text = "已带出资源，返回火车"
 		App.save_exploration_result()
-		App.return_to_train()
+		_retry_return()
 	else:
 		result_label.text = String(result.get("error", "撤离失败"))
+
+func _retry_return() -> void:
+	_release_trigger()
+	var result := App.return_to_train()
+	if not result.ok:
+		result_label.text = "已结算。" + result.error
+		extraction_button.text = "重试回车"
 
 func _update_enemy_pressure(delta: float) -> void:
 	under_attack = false
@@ -259,7 +288,7 @@ func _update_enemy_pressure(delta: float) -> void:
 		under_attack = under_attack or enemy.get("warning", false)
 		if result.get("status") == "failed":
 			App.save_exploration_result()
-			App.return_to_train()
+			_retry_return()
 			return
 
 func _update_interaction_hint() -> void:

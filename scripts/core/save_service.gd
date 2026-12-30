@@ -5,16 +5,23 @@ const TEMP_PATH := "user://demo_save.tmp"
 const BACKUP_PATH := "user://demo_save.backup.json"
 const SAVE_STRUCTURE_VERSION := 2
 var registry
+var path := SAVE_PATH
+var temporary := TEMP_PATH
+var backup := BACKUP_PATH
 var protect_autosave := false
 
-func _init(data_registry = null) -> void:
+func _init(data_registry = null, slot := "") -> void:
     registry = data_registry
+    if not slot.is_empty():
+        path = slot
+        temporary = slot + ".tmp"
+        backup = slot + ".bak"
 
 func autosave_blocked() -> bool:
-    return protect_autosave or (FileAccess.file_exists(SAVE_PATH) and _read(SAVE_PATH).is_empty())
+    return protect_autosave or (FileAccess.file_exists(path) and _read(path).is_empty())
 
 func save_state(state: Dictionary) -> Dictionary:
-    return save_state_to_paths(state, SAVE_PATH, TEMP_PATH, BACKUP_PATH)
+    return save_state_to_paths(state, path, temporary, backup)
 
 func save_state_to_paths(state: Dictionary, save_path: String, temp_path: String, backup_path: String) -> Dictionary:
     save_path = ProjectSettings.globalize_path(save_path)
@@ -62,30 +69,30 @@ func _copy_checked(source: String, target: String) -> bool:
     return DirAccess.rename_absolute(staged, target) == OK
 
 func load_state() -> Dictionary:
-    return load_state_from_paths(SAVE_PATH, BACKUP_PATH, TEMP_PATH)
+    return load_state_from_paths(path, backup, temporary)
 
 func load_state_from_paths(save_path: String, backup_path: String, temp_path := "") -> Dictionary:
     var found := false
-    for path in [save_path, temp_path, backup_path]:
-        if path.is_empty() or not FileAccess.file_exists(path):
+    for candidate in [save_path, temp_path, backup_path]:
+        if candidate.is_empty() or not FileAccess.file_exists(candidate):
             continue
         found = true
-        var loaded := _read(path)
+        var loaded := _read(candidate)
         if loaded.is_empty():
             continue
         var message := ""
-        if path != save_path:
-            message = "正式存档异常，已从%s恢复。请手动保存。" % ("临时文件" if path == temp_path else "备份")
-        protect_autosave = path != save_path
-        return {"ok": true, "state": loaded, "source": path, "notice": message}
+        if candidate != save_path:
+            message = "正式存档异常，已从%s恢复。请手动保存。" % ("临时文件" if candidate == temp_path else "备份")
+        protect_autosave = candidate != save_path
+        return {"ok": true, "state": loaded, "source": candidate, "notice": message}
     protect_autosave = found
     return {"ok": false, "damaged": found, "error": "存档损坏或版本不兼容，自动保存已暂停。请检查存档后手动保存。" if found else "没有可用存档"}
 
-func _read(path: String) -> Dictionary:
-    if not FileAccess.file_exists(path):
+func _read(source: String) -> Dictionary:
+    if not FileAccess.file_exists(source):
         return {}
     var parser := JSON.new()
-    if parser.parse(FileAccess.get_file_as_string(path)) != OK or not parser.data is Dictionary:
+    if parser.parse(FileAccess.get_file_as_string(source)) != OK or not parser.data is Dictionary:
         return {}
     var payload: Dictionary = parser.data
     var version: Variant = payload.get("save_structure_version")

@@ -22,6 +22,7 @@ var exploration_service
 var game_state: Dictionary = {}
 var startup_error := ""
 var save_notice := ""
+var unsaved := false
 
 func _ready() -> void:
 	data_registry = DataRegistryScript.new()
@@ -32,15 +33,73 @@ func _ready() -> void:
 	add_child(sounds)
 	_configure_input_actions()
 	save_service = SaveServiceScript.new(data_registry)
-	var loaded: Dictionary = save_service.load_state()
-	if loaded.get("ok", false):
-		game_state = loaded.get("state", {})
-		save_notice = loaded.notice
+
+func start_game(new_game: bool, confirmed := false) -> Dictionary:
+	if in_debug() or not startup_error.is_empty():
+		return {"ok": false, "error": startup_error if not startup_error.is_empty() else data_registry.label("debug_blocked")}
+	if new_game:
+		var previous: Dictionary = save_service.load_state()
+		if not confirmed and (previous.ok or previous.get("damaged", false)):
+			return {"ok": false, "confirm": true}
+		var fresh: Dictionary = data_registry.get_document("initial_state").state.duplicate(true)
+		var saved: Dictionary = save_service.save_state(fresh)
+		if not saved.ok:
+			return saved
+		game_state = fresh
+		_rebuild_services()
+		unsaved = false
+		save_notice = ""
 	else:
-		if loaded.get("damaged", false):
-			save_notice = loaded.error
-		game_state = data_registry.get_document("initial_state").get("state", {}).duplicate(true)
-	_rebuild_services()
+		var loaded := load_game()
+		if not loaded.ok:
+			return loaded
+		save_notice = loaded.notice
+	var result := _switch_scene("res://scenes/Main.tscn")
+	if not result.ok:
+		_clear_session()
+	return result
+
+func title_status() -> Dictionary:
+	var save: Dictionary = save_service.load_state()
+	if not save.ok:
+		return {"available": false, "damaged": save.damaged}
+	var state: Dictionary = save.state
+	var location: String = data_registry.get_row("maps", state.current_node_id).display_name
+	if not state.pending_travel.is_empty():
+		location = "途中 · 断轨待处理"
+	var recovery := ""
+	if not save.notice.is_empty():
+		recovery = "临时文件" if save.source == save_service.temporary else "备份"
+	return {"available": true, "damaged": not recovery.is_empty(), "recovery": recovery,
+		"location": location, "fuel": state.train.fuel_amount}
+
+func _switch_scene(path: String) -> Dictionary:
+	var error := get_tree().change_scene_to_file(path)
+	if error != OK:
+		return {"ok": false, "error": "场景加载失败，请重试。" + error_string(error)}
+	get_tree().paused = false
+	return {"ok": true}
+
+func return_to_title() -> Dictionary:
+	var result := _switch_scene("res://scenes/Title.tscn")
+	if result.ok:
+		_clear_session()
+	return result
+
+func _clear_session() -> void:
+	if in_debug():
+		data_registry = original_registry
+		original_registry = null
+		debug_snapshot = {}
+	game_state = {}
+	inventory_service = null
+	train_service = null
+	travel_service = null
+	exploration_service = null
+	companion_service = null
+	quest_service = null
+	unsaved = false
+	save_notice = ""
 
 func _rebuild_services() -> void:
 	inventory_service = InventoryServiceScript.new()
@@ -58,19 +117,25 @@ func _rebuild_services() -> void:
 func enter_exploration(map_id: String) -> Dictionary:
 	if exploration_service == null:
 		return {"ok": false, "error": "探索服务未初始化"}
+	var allowed: Dictionary = exploration_service.check_entry(map_id)
+	if not allowed.ok:
+		return allowed
+	# Keep the last committed loadout intact while combat changes ammo and health.
+	if not in_debug():
+		var checkpoint := autosave()
+		if not checkpoint.ok:
+			return checkpoint
 	var result: Dictionary = exploration_service.start_exploration(map_id)
 	if not result.get("ok", false):
 		return result
-	var scene_error: Error = get_tree().change_scene_to_file("res://scenes/Exploration.tscn")
-	if scene_error != OK:
+	var switched := _switch_scene("res://scenes/Exploration.tscn")
+	if not switched.ok:
 		game_state["exploration"] = {}
-		return {"ok": false, "error": "探索场景切换失败: %s" % error_string(scene_error)}
+		return switched
 	return result
 
-func return_to_train() -> void:
-	var scene_error: Error = get_tree().change_scene_to_file("res://scenes/Main.tscn")
-	if scene_error != OK:
-		push_error("返回火车界面失败: %s" % error_string(scene_error))
+func return_to_train() -> Dictionary:
+	return _switch_scene("res://scenes/Main.tscn")
 
 func _configure_input_actions() -> void:
 	var actions: Dictionary = data_registry.get_document("input_actions").get("actions", {})
@@ -89,6 +154,10 @@ func _configure_input_actions() -> void:
 				var mouse_event := InputEventMouseButton.new()
 				mouse_event.button_index = MOUSE_BUTTON_LEFT
 				InputMap.action_add_event(action_name, mouse_event)
+			elif binding == "JOY_BUTTON_START":
+				var start := InputEventJoypadButton.new()
+				start.button_index = JOY_BUTTON_START
+				InputMap.action_add_event(action_name, start)
 			elif key_codes.has(binding):
 				var key_event := InputEventKey.new()
 				var key_code: Key = int(key_codes[binding]) as Key
@@ -96,39 +165,41 @@ func _configure_input_actions() -> void:
 				InputMap.action_add_event(action_name, key_event)
 
 func save_exploration_result() -> void:
+	var result := autosave()
+	save_notice = "" if result.ok else result.error
+
+func autosave() -> Dictionary:
 	if in_debug():
-		save_notice = data_registry.label("debug_active")
-		return
+		return {"ok": false, "error": data_registry.label("debug_active")}
 	if save_service.autosave_blocked():
-		save_notice = "已返回火车，异常存档尚未覆盖。请检查进度并手动保存。"
-		return
+		unsaved = true
+		return {"ok": false, "error": "异常存档尚未覆盖。请检查进度并手动保存。"}
 	var result := save_game()
 	if not result.ok:
-		save_notice = "自动保存失败，进度仍在内存中。请手动重试。" + result.error
+		result.error = "自动保存失败，进度仍在内存中。请手动重试。" + result.error
+	return result
 
 func save_game() -> Dictionary:
 	if in_debug():
 		return {"ok": false, "error": data_registry.label("debug_blocked")}
 	if save_service == null:
 		return {"ok": false, "error": "存档服务未初始化"}
-	return save_service.save_state(game_state)
+	var result: Dictionary = save_service.save_state(game_state)
+	unsaved = not result.ok
+	return result
 
 func load_game() -> Dictionary:
 	if in_debug():
 		return {"ok": false, "error": data_registry.label("debug_blocked")}
+	if unsaved:
+		return {"ok": false, "error": "当前进度尚未保存。请先手动保存，或从暂停菜单返回标题并放弃更改。"}
 	var loaded: Dictionary = save_service.load_state()
 	if not loaded.get("ok", false):
 		return loaded
 	game_state = loaded.get("state", {})
 	_rebuild_services()
+	unsaved = not loaded.notice.is_empty()
 	return {"ok": true, "source": loaded.source, "notice": loaded.notice}
-
-func reset_game() -> Dictionary:
-	if in_debug():
-		return {"ok": false, "error": data_registry.label("debug_blocked")}
-	game_state = data_registry.get_document("initial_state").get("state", {}).duplicate(true)
-	_rebuild_services()
-	return {"ok": true}
 
 func debug_available() -> bool:
 	return OS.is_debug_build() and data_registry.get_document("debug").development_mode
