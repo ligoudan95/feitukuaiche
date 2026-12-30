@@ -1,6 +1,6 @@
 extends "res://tests/run_m1_tests.gd"
 
-# The runner supplies one isolated slot for three separate Godot processes.
+# One isolated slot, reopened by a fresh Godot process at each checkpoint.
 func _init() -> void:
     var args := OS.get_cmdline_user_args()
     if args.size() != 2 or not args[1].is_valid_identifier():
@@ -20,19 +20,25 @@ func _init() -> void:
     match args[0]:
         "departure":
             ok = c.travel.start_travel("old_yard").ok and c.state.train.fuel_amount == 25
-        "yard":
+        "extraction":
             ok = c.state.train.fuel_amount == 25 and c.travel.resolve_pending_event("engineer_repair").ok
             ok = ok and c.exploration.start_exploration("old_yard").ok and c.exploration.search_container("repair_locked").ok
-            ok = ok and c.exploration.extract().ok and c.quests.claim_reward("quest_departure").ok
+            ok = ok and c.exploration.extract().ok and c.exploration.report_pending()
+        "yard":
+            ok = c.exploration.report_pending() and c.state.inventory.credit == 300 and c.state.inventory.mechanical_part == 8
+            ok = ok and c.exploration.dismiss_report() and not c.exploration.dismiss_report()
+            ok = ok and c.quests.claim_reward("quest_departure").ok
             ok = ok and c.train.install_module(1, "disassembly_bench").ok and c.quests.unlock_red_relay().ok
         "relay":
-            ok = c.quests.claim_reward("quest_departure").get("already_claimed", false) and c.state.inventory.credit == 380
+            ok = not c.exploration.report_pending() and c.quests.claim_reward("quest_departure").get("already_claimed", false) and c.state.inventory.credit == 380
             ok = ok and c.travel.start_travel("red_relay").ok and c.quests.claim_reward("quest_red_relay").ok
+        "finished":
+            ok = c.quests.claim_reward("quest_red_relay").get("already_claimed", false) and c.state.train.fuel_amount == 16
             ok = ok and c.state.inventory.electronic_part == 6 and c.state.travel_history.size() == 2
             for suffix in ["", ".tmp", ".bak"]:
                 if FileAccess.file_exists(base + suffix):
                     DirAccess.remove_absolute(ProjectSettings.globalize_path(base + suffix))
-    if ok and args[0] != "relay":
+    if ok and args[0] != "finished":
         ok = saves.save_state_to_paths(c.state, base, base + ".tmp", base + ".bak").ok
     if ok:
         print("M5 resume passed: " + args[0])

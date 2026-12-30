@@ -3,6 +3,12 @@ extends Control
 const Profile = preload("res://scripts/train_profile.gd")
 const RailMap = preload("res://scripts/rail_map.gd")
 const Panels = preload("res://scripts/train_panels.gd")
+const TripPages = preload("res://scripts/trip_pages.gd")
+var outlook: Control
+var prepared: Dictionary = {}
+var reward_id := ""
+var return_page := "train"
+var summary_origin := "train"
 var profile: Profile
 var guidance_label: Label
 var status_label: Label
@@ -37,7 +43,15 @@ func _ready() -> void:
 	_build_ui()
 	status_label.text = App.save_notice
 	App.save_notice = ""
+	_restore_page()
 	_refresh()
+
+func _restore_page() -> void:
+	return_page = "train"
+	summary_origin = "train"
+	prepared = {}
+	reward_id = ""
+	page = "summary" if App.exploration_service.report_pending() else "train"
 
 func _build_ui() -> void:
 	var background := ColorRect.new()
@@ -72,6 +86,9 @@ func _build_ui() -> void:
 	rail_map.name = "RailMap"
 	rail_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(rail_map)
+	outlook = preload("res://scripts/relay_outlook.gd").new()
+	outlook.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_child(outlook)
 	rail_map.selected.connect(_select_stop)
 	rail_map.option_chosen.connect(_resolve_event)
 	profile.car_chosen.connect(_select_car)
@@ -131,7 +148,8 @@ func _refresh() -> void:
 		preview = {}
 		route_quote = {}
 	rail_map.visible = page in ["route", "event"]
-	profile.visible = not rail_map.visible
+	outlook.visible = page == "outlook"
+	profile.visible = not rail_map.visible and not outlook.visible
 	car_buttons.visible = profile.visible and not moving
 	load_button.disabled = moving
 	Panels.clear(car_buttons)
@@ -166,6 +184,15 @@ func _refresh_panel() -> void:
 	back_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	back_button.text = "取消预览" if not preview.is_empty() else ("返回全景" if page == "car" else "返回")
 	match page:
+		"prepare":
+			_show_preparation()
+		"summary":
+			_show_summary()
+		"reward":
+			_show_reward()
+		"outlook":
+			TripPages.outlook(side)
+			back_button.text = "返回列车"
 		"moving":
 			_heading(side, "列车行驶中")
 			_note(side, "开往" + App.data_registry.get_row("maps", destination).display_name)
@@ -192,6 +219,8 @@ func _refresh_panel() -> void:
 		"party":
 			party_box = side
 			_refresh_party()
+			if return_page == "prepare":
+				back_button.text = "返回下车准备"
 		"quests":
 			quest_box = side
 			_heading(side, "任务日志")
@@ -204,7 +233,7 @@ func _refresh_panel() -> void:
 			travel_container = Panels.column(side)
 			_refresh_travel()
 			if App.quest_service.next_step() in ["claim", "relay"]:
-				_add_button(side, "前往任务领奖", _show_page.bind("quests"))
+				_add_button(side, "前往任务领奖", _open_reward)
 			if App.quest_service.next_step() == "prepare":
 				_note(side, "麦  ·  “这儿还缺个拆解台。”", true)
 				_note(side, "点击亮着黄灯的工坊车厢，查看设备与解锁条件。")
@@ -212,6 +241,22 @@ func _refresh_panel() -> void:
 func _show_page(target: String) -> void:
 	if moving or not App.game_state.pending_travel.is_empty():
 		return
+	if page == "summary" and target != "summary":
+		var result := App.dismiss_report()
+		if not result.ok:
+			status_label.text = result.error
+	if target == "reward":
+		return_page = page if page in ["quests", "summary"] else "train"
+	elif target == "summary":
+		if page != "reward":
+			summary_origin = "quests" if page == "quests" else "train"
+		return_page = summary_origin
+	elif target == "party" and page != "party":
+		return_page = "prepare" if page == "prepare" else "train"
+	if target != "prepare":
+		prepared = {}
+	if target != "reward":
+		reward_id = ""
 	if page == "car" and target != "car":
 		car_scroll = side_scroll.scroll_vertical if preview.is_empty() else return_scroll
 		var current := get_viewport().gui_get_focus_owner()
@@ -232,6 +277,14 @@ func _overview() -> void:
 func _back() -> bool:
 	if page in ["event", "moving"]:
 		return false
+	if page in ["party", "summary", "reward"] and return_page != "train":
+		var target := return_page
+		return_page = "train"
+		_show_page(target)
+		return true
+	if page in ["prepare", "summary", "reward", "outlook"]:
+		_overview()
+		return true
 	if not route_quote.is_empty():
 		_show_page("route")
 		rail_map.stops[destination].grab_focus()
@@ -287,7 +340,9 @@ func _crew_link(role: String, position_name: String) -> void:
 func _refresh_travel() -> void:
 	var current: String = App.travel_service.get_current_node_id()
 	if current == "red_relay":
-		_note(travel_container, "红沙中继站  /  DEMO 终点\n沙暴逼近信号塔。下一段旅途将需要通讯终端。", true)
+		_note(travel_container, "红沙中继站  /  DEMO 终点", true)
+		if App.quest_service.next_step() == "finish":
+			_add_button(travel_container, "回看红沙预告", _show_page.bind("outlook"))
 		return
 	if current == "old_yard":
 		_show_relay_gate(travel_container)
@@ -402,21 +457,60 @@ func _show_event() -> void:
 func _add_exploration_entry(current_id: String) -> void:
 	if current_id != "old_yard" or not App.game_state.get("pending_travel", {}).is_empty() or App.exploration_service.is_active():
 		return
-	var hint: String = App.companion_service.scout_hint(current_id)
-	if not hint.is_empty():
-		_note(travel_container, hint, true)
-	var explore_button := Button.new()
-	explore_button.text = "进入旧货场\n搜寻铁路图纸和机械零件"
-	explore_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	explore_button.custom_minimum_size = Vector2(0, 58)
-	explore_button.add_theme_font_size_override("font_size", 16)
-	explore_button.pressed.connect(_enter_exploration)
-	travel_container.add_child(explore_button)
+	_add_button(travel_container, "进入旧货场  ·  下车准备", _show_page.bind("prepare"))
 
-func _enter_exploration() -> void:
-	var result: Dictionary = App.enter_exploration("old_yard")
+func _show_preparation() -> void:
+	prepared = App.exploration_service.preparation(App.game_state.current_node_id)
+	TripPages.preparation(side, prepared)
+	back_button.text = "取消下车"
+	_add_button(actions, "调整出战队伍", _show_page.bind("party"))
+	var enter := Panels.button(actions, "确认下车", _enter_exploration.bind(prepared))
+	enter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	enter.disabled = not prepared.ok
+
+func _enter_exploration(plan: Dictionary) -> void:
+	if not is_inside_tree() or page != "prepare" or not is_same(plan, prepared):
+		return
+	prepared = {}
+	var result: Dictionary = App.enter_exploration(plan.map_id, plan)
 	if not result.get("ok", false):
 		status_label.text = "进入失败  %s" % result.get("error", "未知错误")
+		_refresh_panel()
+
+func _show_summary() -> void:
+	TripPages.summary(side, App.game_state.last_exploration_result)
+	guidance_label.text = "本次探索已结算，可在任务日志回看。"
+	back_button.text = "返回日志" if return_page == "quests" else "返回列车"
+	if App.game_state.current_node_id != "old_yard":
+		return
+	match App.quest_service.next_step():
+		"claim":
+			_add_button(actions, "前往任务领奖", _open_reward)
+		"install":
+			_workshop_link(actions)
+		"open", "travel":
+			_add_button(actions, "查看铁路图", _show_page.bind("route"))
+		"parts":
+			_add_button(actions, "继续找零件", _show_page.bind("prepare"))
+		_:
+			_add_button(actions, "继续寻图", _show_page.bind("prepare"))
+
+func _open_reward() -> void:
+	for quest in App.quest_service.get_all_statuses():
+		if quest.status == "ready":
+			reward_id = quest.quest_id
+			_show_page("reward")
+			return
+
+func _show_reward() -> void:
+	var quest: Dictionary = App.quest_service.get_quest_status(reward_id)
+	if not quest.ok or quest.status != "ready":
+		_note(side, "本次奖励不可领取，请查看任务日志。", true)
+		return
+	TripPages.reward(side, quest)
+	guidance_label.text = "核对奖励，确认领取后将自动保存。" if not App.in_debug() else App.data_registry.label("debug_active")
+	back_button.text = "取消领取"
+	_add_button(actions, "领取 · " + quest.display_name, _claim.bind(reward_id))
 
 func _start_travel(quote: Dictionary) -> void:
 	if page != "route" or route_quote.is_empty() or not is_same(quote, route_quote):
@@ -588,7 +682,7 @@ func _on_load() -> void:
 		profile.focus_car(-1)
 		profile.last_car = -1
 		profile.scroll = 0
-		page = "train"
+		_restore_page()
 		destination = ""
 		route_quote = {}
 		preview = {}
@@ -651,17 +745,15 @@ func _toggle_member(id: String) -> void:
 		_checkpoint()
 	_refresh()
 
+func _workshop_link(parent: Container) -> void:
+	for index in profile.cars.size():
+		if profile.cars[index].car_type_id == "workshop":
+			_add_button(parent, "查看工坊", _select_car.bind(index))
+			return
+
 func _refresh_quests() -> void:
-	var last: Dictionary = App.game_state.get("last_exploration_result", {})
-	if App.travel_service.get_current_node_id() != "old_yard":
-		last = {}
-	if not last.get("resources", {}).is_empty():
-		_note(quest_box, App.data_registry.label("loot") % App.data_registry.describe_resources(last.resources))
-	if last.get("status") == "failed":
-		_note(quest_box, "队伍倒地，已返回火车。保留任务物品，可再次探索。", true)
-	elif last.has("recovery"):
-		var heal: Dictionary = last.recovery
-		_note(quest_box, "%s  +%d  ·  生命 %d → %d" % ["苏的救治" if heal.boosted else "撤离恢复", heal.healed, heal.before, heal.after], true)
+	if not App.game_state.get("last_exploration_result", {}).is_empty():
+		_add_button(quest_box, "回看上次结算", _show_page.bind("summary"))
 	var captions := {"locked": "未开放", "active": "进行中", "ready": "可领取", "claimed": "已领取"}
 	for quest in App.quest_service.get_all_statuses():
 		_note(quest_box, "%s  /  %s" % [quest.display_name, captions[quest.status]], quest.status == "ready")
@@ -671,32 +763,29 @@ func _refresh_quests() -> void:
 			var table := "maps" if goal.type == "travel_to_node" else "resources"
 			var title: String = App.data_registry.get_row(table, goal.target_id).display_name
 			_note(quest_box, "%s    %d / %d" % [title, goal.current, goal.required])
-		var items: Array[String] = []
-		for reward in quest.rewards:
-			if reward.type == "resource":
-				items.append("%s +%d" % [App.data_registry.get_row("resources", reward.target_id).display_name, reward.amount])
-			else:
-				items.append("解锁" + _module_names([reward.target_id]))
-		_note(quest_box, "奖励  " + "、".join(items))
+		_note(quest_box, "奖励  " + TripPages.reward_text(quest))
 		if quest.status == "ready":
-			_add_button(quest_box, "领取 · " + quest.display_name, _claim.bind(quest.quest_id))
+			_add_button(quest_box, "前往任务领奖", _open_reward)
 		elif quest.quest_id == "quest_departure":
 			_note(quest_box, "带麦去维修棚找图纸。零件不够时搜货架箱。", true)
 			_add_button(quest_box, "查看铁路图", _show_page.bind("route"))
 	if App.quest_service.next_step() == "install":
-		for index in profile.cars.size():
-			if profile.cars[index].car_type_id == "workshop":
-				_add_button(quest_box, "查看工坊", _select_car.bind(index))
-				break
+		_workshop_link(quest_box)
 	quest_box.add_child(HSeparator.new())
 
 func _claim(id: String) -> void:
+	if page != "reward" or reward_id != id:
+		return
 	var result: Dictionary = App.quest_service.claim_reward(id)
-	status_label.text = "任务奖励已领取" if result.ok else result.error
-	if result.ok and not result.get("already_claimed", false):
+	if not result.ok:
+		status_label.text = result.error
+		return
+	reward_id = ""
+	status_label.text = "任务奖励已领取"
+	if not result.get("already_claimed", false):
 		App.sounds.play("claim")
 		_checkpoint()
-	_refresh()
+	_show_page("outlook" if id == "quest_red_relay" else "quests")
 
 func _open_relay() -> void:
 	var result: Dictionary = App.quest_service.unlock_red_relay()

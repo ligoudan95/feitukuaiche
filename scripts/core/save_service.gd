@@ -4,6 +4,7 @@ const SAVE_PATH := "user://demo_save.json"
 const TEMP_PATH := "user://demo_save.tmp"
 const BACKUP_PATH := "user://demo_save.backup.json"
 const SAVE_STRUCTURE_VERSION := 2
+const REPORT_VERSION := preload("res://scripts/core/exploration_service.gd").REPORT_VERSION
 var registry
 var path := SAVE_PATH
 var temporary := TEMP_PATH
@@ -169,6 +170,23 @@ func valid_state(loaded: Dictionary) -> bool:
     if not loaded.get("last_exploration_result", {}) is Dictionary or not loaded.get("cleared_exploration_maps", []) is Array:
         return false
     var last: Dictionary = loaded.get("last_exploration_result", {})
+    if last.has("report"):
+        var report: Variant = last.report
+        if not report is Dictionary or report.get("version") != REPORT_VERSION:
+            return false
+        if last.get("status") not in ["extracted", "failed"] or not last.get("resources") is Dictionary:
+            return false
+        if not report.get("unread") is bool or not registry.get_document("explorations").maps.has(report.get("map_id")):
+            return false
+        if report.unread and (not pending.is_empty() or loaded.current_node_id != report.map_id):
+            return false
+        if not _whole(report.get("ammo_spent")) or not _whole(report.get("health")) or not report.get("lost") is Dictionary:
+            return false
+        if report.health <= 0 or report.health > registry.get_document("initial_state").party.max_health:
+            return false
+        for id in report.lost:
+            if last.resources.has(id) or not registry.get_table("resources").has(id) or not _whole(report.lost[id]):
+                return false
     if not last.get("resources", {}) is Dictionary:
         return false
     for item in last.get("resources", {}):

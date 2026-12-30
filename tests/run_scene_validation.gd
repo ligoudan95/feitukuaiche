@@ -41,8 +41,14 @@ func _run() -> void:
     await scene_tree.process_frame
     await scene_tree.process_frame
     await _title_checks(saves)
-    await _press("新游戏")
-    await _press("确认覆盖并开始")
+    # Play the full route from the original M5 starting state.
+    var initial := FileAccess.open(saves.path, FileAccess.WRITE)
+    initial.store_string(FileAccess.get_file_as_string("res://tests/fixtures/m5/new.json"))
+    initial.close()
+    scene_tree.reload_current_scene()
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    await _press("继续游戏")
     var main_scene: Node = scene_tree.current_scene
     _check(main_scene != null, "Main 场景没有加载")
     _check(_find_button(main_scene, "拆解台") == null, "新游戏不应提前显示拆解台")
@@ -97,6 +103,7 @@ func _run() -> void:
     _check(App.travel_service.get_current_node_id() == "old_yard", "处理断轨后没有抵达旧货场")
     await _pause_checks(saves)
     await _press("进入旧货场")
+    await _press("确认下车")
     var level: Node = scene_tree.current_scene
     _check(level != null and level.scene_file_path == "res://scenes/Exploration.tscn", "探索场景没有完成切换")
     _check(level != null and level.get_script() != null, "探索场景脚本没有加载")
@@ -122,12 +129,10 @@ func _run() -> void:
         App.exploration_service.apply_player_damage(50)
         var exit: Dictionary = level.map_config.extraction
         level.player_position = Vector2(exit.x, exit.y)
-        await _press("撤离")
+        await _return_checks(level, saves)
     _check(scene_tree.current_scene != null and scene_tree.current_scene.scene_file_path == "res://scenes/Main.tscn", "探索场景无法返回火车界面")
     _check(App.game_state.player_health == 75, "苏的治疗没有写入")
-    await _press("读取")
-    await _press("前往任务领奖")
-    await _press("领取 · 旧货场寻图")
+    await _summary_checks(saves)
     _check(App.game_state.inventory.credit == 420, "旧货场奖励错误")
     await _press("查看工坊")
     await _press("拆解台")
@@ -166,8 +171,18 @@ func _run() -> void:
     await _wait_for_arrival()
     _check(App.travel_service.get_current_node_id() == "red_relay", "没有抵达红沙")
     await _press("前往任务领奖")
+    _check(scene_tree.current_scene.page == "reward" and App.game_state.inventory.electronic_part == 0, "查看红沙奖励提前入账")
+    saves.fail_write = true
     await _press("领取 · 红沙来讯")
+    _check(App.unsaved and saves.load_state().state.inventory.electronic_part == 0, "领奖保存失败未保留原档")
+    saves.fail_write = false
+    await _press("保存")
+    _check(not App.unsaved and saves.load_state().state.inventory.electronic_part == 6, "红沙奖励重试未保存")
     _check(App.game_state.inventory.electronic_part == 6 and _find_button(scene_tree.current_scene, "领取 · 红沙来讯") == null, "红沙奖励结算异常")
+    _check(scene_tree.current_scene.page == "outlook" and scene_tree.current_scene.outlook.visible, "领奖未显示红沙预告")
+    await _escape()
+    await _press("回看红沙预告")
+    _check(scene_tree.current_scene.page == "outlook" and App.game_state.inventory.electronic_part == 6, "重看预告重复领奖")
     await _press("保存")
     await _press("读取")
     _check(App.quest_service.claim_reward("quest_red_relay").get("already_claimed", false) and App.game_state.inventory.electronic_part == 6, "红沙奖励读档后重复发放")
@@ -184,6 +199,7 @@ func _run() -> void:
     _check(scene_tree.current_scene.page == "event" and App.game_state.train.fuel_amount == 25, "途中退出后重放发车")
     await _press("派麦抢修")
     await _press("进入旧货场")
+    await _press("确认下车")
     level = scene_tree.current_scene
     if level != null and App.exploration_service.is_active():
         _check(not level.scout_hint.is_empty(), "带任未触发侦察提示")
@@ -196,6 +212,10 @@ func _run() -> void:
         await scene_tree.process_frame
     _check(scene_tree.current_scene != null and scene_tree.current_scene.scene_file_path == "res://scenes/Main.tscn" and App.game_state.get("last_exploration_result", {}).get("status") == "failed", "倒地没有返回火车")
     _check(App.game_state.inventory.railway_map == 1 and App.game_state.inventory.mechanical_part == 4, "倒地保留物品异常")
+    _check(scene_tree.current_scene.page == "summary" and App.game_state.last_exploration_result.report.lost.mechanical_part == 4, "倒地摘要未列出遗失物资")
+    await _press("继续找零件")
+    _check(scene_tree.current_scene.page == "prepare" and scene_tree.current_scene.prepared.has_objective, "倒地后继续搜刮目标有误")
+    await _press("取消下车")
     for id in ["shot", "hit", "loot", "warning", "install", "claim"]:
         _check(heard.has(id) and App.sounds.players[id].stream.data.size() > 0, "音效未触发 " + id)
     var memory: Dictionary = App.game_state.duplicate(true)
@@ -281,6 +301,11 @@ func _title_checks(saves: TestSave) -> void:
                 await _refit_checks(scene_tree.current_scene, saves)
             "relay":
                 _check(App.game_state.inventory.electronic_part == 6 and App.quest_service.next_step() == "finish", "红沙进度未保留")
+                await _press("任务")
+                await _press("回看上次结算")
+                _check(scene_tree.current_scene.page == "summary" and FileAccess.get_file_as_string(saves.path) == json, "旧版结算回看改写存档")
+                await _press("返回日志")
+                await _escape()
         await _escape()
         await _press("返回标题")
     # The refit round trip created a valid backup. Start the no-recovery case clean.
@@ -320,7 +345,9 @@ func _title_checks(saves: TestSave) -> void:
     await _press("读取")
     _check(App.game_state.current_node_id == "old_yard" and App.unsaved, "读取丢失尚未保存的进度")
     await _press("进入旧货场")
+    await _press("确认下车")
     _check(not App.exploration_service.is_active(), "无整备档仍进入战斗")
+    await _press("取消下车")
     await _press("保存")
     _check(not App.unsaved and saves.load_state().state.current_node_id == "old_yard", "手动保存没有解除异常保护")
     var originals := DirAccess.open("user://").get_files()
@@ -360,6 +387,13 @@ func _limited_trip_checks(main, saves: TestSave) -> void:
     _check(main.profile.visible and not App.exploration_service.is_active() and main.page == "train", "处理后未停靠或自动下车")
     _check(stored.train.fuel_amount == 2 and stored.travel_history.size() == 1 and stored.travel_history[0].option_id == "search_parts", "断轨续玩重复扣费或记录错误")
     _check(is_equal_approx(stored.train.cars[0].condition, 0.95) and stored.pending_travel.is_empty(), "重复请求导致重复损伤")
+    await _press("进入旧货场")
+    _check(_find_button(main, "确认下车").disabled and main.prepared.error.contains("麦"), "缺麦仍可下车或缺少原因")
+    await _press("调整出战队伍")
+    await _press("休整中  ·  麦")
+    await _press("返回下车准备")
+    _check(not _find_button(main, "确认下车").disabled and main.prepared.members.has("engineer_mai"), "换队后整备页未更新")
+    await _press("取消下车")
 
 func _wait_for_arrival() -> void:
     for frame in 180:
@@ -549,10 +583,88 @@ func _train_checks(main, saves: TestSave) -> void:
     await _escape()
     _check(before == App.game_state and disk == FileAccess.get_file_as_string(saves.path), "预览取消改变资源或存档")
 
-func _pause_checks(saves: TestSave) -> void:
+func _return_checks(level: Node, saves: TestSave) -> void:
+    var prior := FileAccess.get_file_as_string(saves.path)
     saves.fail_write = true
+    await _press("撤离")
+    _check(scene_tree.current_scene == level and not App.exploration_service.is_active() and App.unsaved, "结算未写入时仍回车或仍可射击")
+    _check(prior == FileAccess.get_file_as_string(saves.path), "写盘失败覆盖整备档")
+    var committed: Dictionary = App.game_state.duplicate(true)
+    _check(committed.inventory.railway_map == 1 and committed.inventory.mechanical_part == 8 and committed.inventory.credit == 300, "撤离未入库或提前领奖")
+    _check(committed.last_exploration_result.report.ammo_spent == 3, "未记录实耗弹药")
+    await _press("重试保存")
+    _check(App.game_state == committed, "重复保存重新结算")
+    saves.fail_write = false
+    App.scene_loader = func(_path): return ERR_CANT_OPEN
+    await _press("重试保存")
+    var disk := FileAccess.get_file_as_string(saves.path)
+    _check(not App.unsaved and saves.load_state().state.last_exploration_result.report.unread, "切换前未保存待查看摘要")
+    await _press("重试回车")
+    _check(scene_tree.current_scene == level and App.game_state == committed, "回车失败污染结算")
+    App.scene_loader = scene_tree.change_scene_to_file
+    await _press("重试回车")
+    _check(App.game_state == committed and disk == FileAccess.get_file_as_string(saves.path), "回车重试重复写入或结算")
+
+func _summary_checks(saves: TestSave) -> void:
+    _check(scene_tree.current_scene.page == "summary" and App.exploration_service.report_pending(), "回车后未显示待查看摘要")
+    await _press("暂停")
+    await _press("返回标题")
+    await _press("继续游戏")
+    var main = scene_tree.current_scene
+    _check(main.page == "summary" and App.game_state.inventory.credit == 300, "续玩跳过待查看摘要或提前领奖")
+    await _press("返回列车")
+    _check(not saves.load_state().state.last_exploration_result.report.unread, "已读状态未保存")
+    await _press("读取")
+    _check(main.page == "train", "已读摘要重启仍弹出")
+    var before: Dictionary = App.game_state.duplicate(true)
+    var file := FileAccess.get_file_as_string(saves.path)
+    var log_button: Button = main.navigation.get_node("quests")
+    var point := log_button.get_global_rect().get_center()
+    _left_click_event(point, true)
+    _left_click_event(point, false)
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    _check(main.page == "quests", "任务导航未打开日志")
+    for i in 2:
+        await _press("回看上次结算")
+        _check(main.page == "summary" and before == App.game_state, "重开摘要重复结算")
+        await _press("返回日志")
+    _check(file == FileAccess.get_file_as_string(saves.path), "回看摘要重复写盘")
+    await _press("前往任务领奖")
+    await _press("取消领取")
+    _check(main.page == "quests" and before == App.game_state, "取消领奖改变库存")
+    await _press("回看上次结算")
+    await _press("前往任务领奖")
+    await _press("取消领取")
+    _check(main.page == "summary" and App.game_state == before, "取消领奖未回到摘要")
+    await _press("返回日志")
+    await _press("回看上次结算")
+    await _press("前往任务领奖")
+    var claim := _find_button(main, "领取 · 旧货场寻图")
+    claim.pressed.emit()
+    claim.pressed.emit()
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    _check(saves.load_state().state.inventory.credit == 420 and heard.count("claim") == 1, "双击领取重复提交")
+
+func _pause_checks(saves: TestSave) -> void:
+    var memory: Dictionary = App.game_state.duplicate(true)
+    var file := FileAccess.get_file_as_string(saves.path)
     await _press("进入旧货场")
+    var main = scene_tree.current_scene
+    _check(main.page == "prepare" and main.prepared.weapon == App.exploration_service.current_weapon().display_name, "下车准备未显示队首武器")
+    _check(main.actions.get_global_rect().end.x <= main.size.x and main.actions.get_global_rect().end.y <= main.size.y, "下车准备按钮越界")
+    await _press("取消下车")
+    _check(memory == App.game_state and file == FileAccess.get_file_as_string(saves.path), "取消准备改动资源或存档")
+    await _press("进入旧货场")
+    App.scene_loader = func(_path): return ERR_CANT_OPEN
+    await _press("确认下车")
+    App.scene_loader = scene_tree.change_scene_to_file
+    _check(main.page == "prepare" and App.game_state == memory and main.status_label.text.contains("加载失败"), "探索加载失败未回滚")
+    saves.fail_write = true
+    await _press("确认下车")
     _check(not App.exploration_service.is_active() and App.unsaved, "写盘失败未停留在整备页")
+    await _press("取消下车")
     await _escape()
     await _press("返回标题")
     await _escape()
@@ -561,6 +673,7 @@ func _pause_checks(saves: TestSave) -> void:
     saves.fail_write = false
     await _press("保存")
     await _press("进入旧货场")
+    await _press("确认下车")
     var level = scene_tree.current_scene
     var before: Dictionary = saves.load_state().state
     var hud: Vector2 = level.pause_button.get_global_rect().get_center()

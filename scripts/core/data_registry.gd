@@ -384,6 +384,8 @@ func describe_resources(items: Dictionary) -> String:
     return "  ".join(result)
 
 func _validate_feedback() -> void:
+    if get_row("train_modules", "radio_terminal").get("display_name", "").is_empty():
+        errors.append("train_modules.csv.radio_terminal.display_name missing for relay outlook")
     var feedback := get_document("feedback")
     if feedback.get("version") != 1 or not feedback.get("text") is Dictionary:
         errors.append("feedback.json.version / text invalid")
@@ -400,6 +402,8 @@ func _validate_feedback() -> void:
             errors.append("explorations.json.settings.%s must be positive" % key)
     for id in get_table("weapons"):
         var weapon := get_row("weapons", id)
+        if weapon.get("display_name", "").is_empty():
+            errors.append("weapons.csv.%s.display_name missing for preparation" % id)
         for key in ["damage", "ammo_cost_per_shot"]:
             if not weapon.get(key, "").is_valid_int() or int(weapon[key]) <= 0:
                 errors.append("weapons.csv.%s.%s must be a positive integer" % [id, key])

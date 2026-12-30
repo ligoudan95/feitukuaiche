@@ -34,7 +34,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $slot = "run_" + [Guid]::NewGuid().ToString("N")
-foreach ($phase in @("departure", "yard", "relay")) {
+foreach ($phase in @("departure", "extraction", "yard", "relay", "finished")) {
     $resume = (& $GodotPath --headless --path (Get-Location).Path --quit-after 100 --script res://tests/run_m5_resume.gd -- $phase $slot 2>&1 | Out-String)
     Write-Output $resume
     if ($LASTEXITCODE -ne 0 -or $resume -notmatch "M5 resume passed: $phase" -or $resume -match "ERROR:") {

@@ -1,5 +1,7 @@
 extends RefCounted
 
+const REPORT_VERSION := 1
+
 var party = preload("res://scripts/core/companion_service.gd").new()
 var registry
 var inventory
@@ -56,6 +58,7 @@ func start_exploration(map_id: String) -> Dictionary:
         "defeated_enemies": [],
         "objective_item_obtained": entry.has_objective,
         "player_health": state.player_health,
+        "ammo_spent": 0,
         "enemies": enemies,
         "projectiles": [],
         "fire_cooldown": 0.0,
@@ -113,6 +116,7 @@ func fire(origin: Vector2, aim: Vector2) -> Dictionary:
     var paid: Dictionary = inventory.spend("ammo", int(weapon.ammo_cost_per_shot))
     if not paid.ok:
         return {"ok": false, "error": registry.label("no_ammo")}
+    run.ammo_spent += int(weapon.ammo_cost_per_shot)
     run.fire_cooldown = float(weapon.fire_interval_seconds)
     run.projectiles.append({
         "position": origin, "direction": origin.direction_to(aim),
@@ -196,9 +200,7 @@ func extract() -> Dictionary:
     if not result.ok:
         return result
     var recovery: Dictionary = party.recover(int(exploration.player_health))
-    state.last_exploration_result = {"status": "extracted", "resources": deposited,
-        "objective_item_obtained": true, "recovery": recovery}
-    state.exploration = {}
+    _finish("extracted", deposited, recovery)
     state.cleared_exploration_maps = state.get("cleared_exploration_maps", [])
     if not state.cleared_exploration_maps.has(exploration.map_id):
         state.cleared_exploration_maps.append(exploration.map_id)
@@ -215,11 +217,42 @@ func fail_exploration() -> Dictionary:
         var result: Dictionary = inventory.deposit(kept)
         if not result.ok:
             return result
-    state.last_exploration_result = {"status": "failed", "resources": kept,
-        "objective_item_obtained": exploration.objective_item_obtained}
     state.player_health = int(party.rules.max_health)
-    state.exploration = {}
+    _finish("failed", kept)
     return {"ok": true, "status": "failed", "kept": kept}
+
+func _finish(status: String, kept: Dictionary, recovery := {}) -> void:
+    var run: Dictionary = state.exploration
+    var lost: Dictionary = run.temporary_inventory.duplicate()
+    for id in kept:
+        lost.erase(id)
+    var result := {"status": status, "resources": kept.duplicate(),
+        "objective_item_obtained": run.objective_item_obtained,
+        "report": {"version": REPORT_VERSION, "map_id": run.map_id, "unread": true,
+            "ammo_spent": run.ammo_spent, "lost": lost, "health": state.player_health}}
+    if not recovery.is_empty():
+        result.recovery = recovery.duplicate()
+    state.last_exploration_result = result
+    state.exploration = {}
+
+func report_pending() -> bool:
+    return state.get("last_exploration_result", {}).get("report", {}).get("unread", false)
+
+func dismiss_report() -> bool:
+    if not report_pending():
+        return false
+    state.last_exploration_result.report.unread = false
+    return true
+
+func preparation(map_id: String) -> Dictionary:
+    var entry := check_entry(map_id)
+    var weapon := current_weapon()
+    var ammo: int = inventory.get_amount("ammo")
+    return {"ok": entry.ok, "error": entry.get("error", ""), "map_id": map_id,
+        "members": state.active_companions.duplicate(), "weapon": weapon.display_name,
+        "ammo": ammo, "can_fire": ammo >= int(weapon.ammo_cost_per_shot),
+        "health": state.player_health, "max_health": party.rules.max_health,
+        "scout_hint": party.scout_hint(map_id), "has_objective": entry.get("has_objective", false)}
 
 # The HUD and damage use the same attack timer. Leaving range cancels the wind-up.
 func tick_attack(enemy: Dictionary, distance: float, delta: float) -> Dictionary:

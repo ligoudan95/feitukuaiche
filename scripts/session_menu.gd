@@ -118,7 +118,7 @@ func _pause_page(error := "") -> void:
 	elif App.exploration_service.is_active():
 		message = "战斗已暂停。撤离后才能保存本次收获。"
 	elif App.unsaved:
-		message = "进度尚未保存，请恢复游戏后手动保存。"
+		message = "进度尚未保存。恢复后请重试保存，退出会丢失未保存的进度。"
 	_page("已暂停", message if error.is_empty() else error, App.unsaved or not error.is_empty())
 	_button("恢复游戏", _resume, true)
 	_button("返回标题", _leave.bind(false))

@@ -23,8 +23,10 @@ var game_state: Dictionary = {}
 var startup_error := ""
 var save_notice := ""
 var unsaved := false
+var scene_loader: Callable
 
 func _ready() -> void:
+	scene_loader = get_tree().change_scene_to_file
 	data_registry = DataRegistryScript.new()
 	if not data_registry.load_all():
 		startup_error = "配置加载失败\n" + "\n".join(data_registry.get_errors())
@@ -67,6 +69,8 @@ func title_status() -> Dictionary:
 	var location: String = data_registry.get_row("maps", state.current_node_id).display_name
 	if not state.pending_travel.is_empty():
 		location = "途中 · 断轨待处理"
+	elif state.get("last_exploration_result", {}).get("report", {}).get("unread", false):
+		location += " · 结算待查看"
 	var recovery := ""
 	if not save.notice.is_empty():
 		recovery = "临时文件" if save.source == save_service.temporary else "备份"
@@ -74,7 +78,7 @@ func title_status() -> Dictionary:
 		"location": location, "fuel": state.train.fuel_amount}
 
 func _switch_scene(path: String) -> Dictionary:
-	var error := get_tree().change_scene_to_file(path)
+	var error: Error = scene_loader.call(path)
 	if error != OK:
 		return {"ok": false, "error": "场景加载失败，请重试。" + error_string(error)}
 	get_tree().paused = false
@@ -114,28 +118,45 @@ func _rebuild_services() -> void:
 	quest_service = QuestServiceScript.new()
 	quest_service.setup(data_registry, inventory_service, game_state, travel_service)
 
-func enter_exploration(map_id: String) -> Dictionary:
+func enter_exploration(map_id: String, prepared: Dictionary = {}) -> Dictionary:
 	if exploration_service == null:
 		return {"ok": false, "error": "探索服务未初始化"}
 	var allowed: Dictionary = exploration_service.check_entry(map_id)
 	if not allowed.ok:
 		return allowed
+	if not prepared.is_empty() and prepared != exploration_service.preparation(map_id):
+		return {"ok": false, "error": "出战情况已变化，请重新确认"}
 	# Keep the last committed loadout intact while combat changes ammo and health.
 	if not in_debug():
 		var checkpoint := autosave()
 		if not checkpoint.ok:
 			return checkpoint
+	var had_run_field := game_state.has("exploration")
 	var result: Dictionary = exploration_service.start_exploration(map_id)
 	if not result.get("ok", false):
 		return result
 	var switched := _switch_scene("res://scenes/Exploration.tscn")
 	if not switched.ok:
 		game_state["exploration"] = {}
+		if not had_run_field:
+			game_state.erase("exploration")
 		return switched
 	return result
 
 func return_to_train() -> Dictionary:
+	if exploration_service.is_active():
+		return {"ok": false, "error": "探索尚未结算"}
+	if unsaved and not in_debug():
+		var saved := save_game()
+		if not saved.ok:
+			return {"ok": false, "error": saved.error, "retry_save": true}
+		save_notice = ""
 	return _switch_scene("res://scenes/Main.tscn")
+
+func dismiss_report() -> Dictionary:
+	if not exploration_service.dismiss_report() or in_debug():
+		return {"ok": true}
+	return autosave()
 
 func _configure_input_actions() -> void:
 	var actions: Dictionary = data_registry.get_document("input_actions").get("actions", {})
@@ -164,9 +185,10 @@ func _configure_input_actions() -> void:
 				key_event.physical_keycode = key_code
 				InputMap.action_add_event(action_name, key_event)
 
-func save_exploration_result() -> void:
+func save_exploration_result() -> Dictionary:
 	var result := autosave()
 	save_notice = "" if result.ok else result.error
+	return result
 
 func autosave() -> Dictionary:
 	if in_debug():

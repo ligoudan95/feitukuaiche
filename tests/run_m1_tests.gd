@@ -31,6 +31,8 @@ func _init() -> void:
     _run_test("旅行重复请求拒绝", _test_duplicate_travel_rejected)
     _run_test("旅行中断存档恢复", _test_pending_travel_save_restore)
     _run_test("旧货场探索搜刮撤离", _test_exploration_extract)
+    _run_test("整备、耗弹与摘要只读回看", _test_expedition_report)
+    _run_test("结算摘要兼容与异常档校验", _test_report_validation)
     _run_test("探索倒地保留任务物品", _test_exploration_failure_keeps_objective)
     _run_test("编队校验、停靠和入口限制", _test_party)
     _run_test("任的侦察与苏的恢复", _test_support)
@@ -492,6 +494,48 @@ func _test_exploration_extract() -> Dictionary:
     if not state.get("cleared_exploration_maps", []).has("old_yard"):
         return {"ok": false, "error": "旧货场没有标记为已完成"}
     return {"ok": true}
+
+func _test_expedition_report() -> Dictionary:
+    var c := _new_context()
+    c.travel.start_travel("old_yard")
+    c.travel.resolve_pending_event("engineer_repair")
+    var before: Dictionary = c.state.duplicate(true)
+    var plan: Dictionary = c.exploration.preparation("old_yard")
+    if not plan.ok or plan.has_objective or plan.scout_hint.is_empty() or before != c.state:
+        return {"ok": false, "error": "整备预览改变状态或丢失提示"}
+    var e = c.exploration
+    if not e.start_exploration("old_yard").ok or not e.fire(Vector2.ZERO, Vector2.RIGHT).ok:
+        return {"ok": false, "error": "入场或射击失败"}
+    if e.fire(Vector2.ZERO, Vector2.RIGHT).ok or not e.search_container("entrance_crate").ok:
+        return {"ok": false, "error": "冷却或搜刮异常"}
+    e.search_container("repair_locked")
+    if not e.extract().ok or not e.report_pending():
+        return {"ok": false, "error": "撤离没有待查看摘要"}
+    var last: Dictionary = c.state.last_exploration_result
+    if last.report.ammo_spent != 1 or last.resources.ammo != 12 or c.inventory.get_amount("ammo") != plan.ammo + 11:
+        return {"ok": false, "error": "拾取弹药与耗弹混算"}
+    var kept: Dictionary = c.state.inventory.duplicate()
+    if not e.dismiss_report() or e.dismiss_report() or e.extract().ok or c.state.inventory != kept:
+        return {"ok": false, "error": "重复查看改变入库结果"}
+    return {"ok": not e.report_pending() and e.preparation("old_yard").has_objective}
+
+func _test_report_validation() -> Dictionary:
+    var c := _extracted("medic_su")
+    var save = SaveServiceScript.new(c.registry)
+    if not save.valid_state(c.state):
+        return {"ok": false, "error": "合法摘要未通过"}
+    for change in [{"version": 99}, {"unread": "yes"}, {"health": 0}, {"ammo_spent": -1}, {"map_id": "unknown"}, {"lost": {"railway_map": 1}}]:
+        var bad: Dictionary = c.state.duplicate(true)
+        bad.last_exploration_result.report.merge(change, true)
+        if save.valid_state(bad):
+            return {"ok": false, "error": "无效摘要被接受 " + str(change)}
+    var pending := _new_context()
+    pending.travel.start_travel("old_yard")
+    pending.state.last_exploration_result = c.state.last_exploration_result
+    if save.valid_state(pending.state):
+        return {"ok": false, "error": "同时接受未读结算与行程待办"}
+    c.state.last_exploration_result.erase("report")
+    return {"ok": save.valid_state(c.state) and not c.exploration.report_pending()}
 
 func _test_exploration_failure_keeps_objective() -> Dictionary:
     var context: Dictionary = _new_context()

@@ -233,6 +233,8 @@ func _draw_shots() -> void:
 			draw_line(center + ray * (16.0 - fade * 13.0), center + ray * 21.0, Color(1, 0.9, 0.53, fade), 2.5)
 
 func _try_interact() -> void:
+	if not App.exploration_service.is_active():
+		return
 	var closest_id := ""
 	var closest_distance := float(settings.interaction_radius)
 	for container in containers:
@@ -263,18 +265,32 @@ func _try_extract() -> void:
 		return
 	var result: Dictionary = App.exploration_service.extract()
 	if result.get("ok", false):
-		result_label.text = "已带出资源，返回火车"
-		App.save_exploration_result()
-		_retry_return()
+		_finish_run()
 	else:
 		result_label.text = String(result.get("error", "撤离失败"))
 
+func _finish_run() -> void:
+	_reset_input()
+	var saved := App.save_exploration_result()
+	if not saved.ok and not App.in_debug():
+		_return_error(saved.error, true)
+		return
+	_retry_return()
+
+func _return_error(message: String, retry_save: bool) -> void:
+	status_label.text = "本次探索已结束"
+	objective_label.text = "结算已完成，无需再次撤离。"
+	interaction_label.text = "请重试保存，退出会丢失未保存的进度。" if retry_save else "重试只切换场景，物资已入库。"
+	result_label.text = message
+	extraction_button.text = "重试保存" if retry_save else "重试回车"
+	extraction_button.grab_focus()
+
 func _retry_return() -> void:
-	_release_trigger()
+	if not is_inside_tree():
+		return
 	var result := App.return_to_train()
 	if not result.ok:
-		result_label.text = "已结算。" + result.error
-		extraction_button.text = "重试回车"
+		_return_error(result.error, result.get("retry_save", false))
 
 func _update_enemy_pressure(delta: float) -> void:
 	under_attack = false
@@ -287,8 +303,7 @@ func _update_enemy_pressure(delta: float) -> void:
 			App.sounds.play("warning")
 		under_attack = under_attack or enemy.get("warning", false)
 		if result.get("status") == "failed":
-			App.save_exploration_result()
-			_retry_return()
+			_finish_run()
 			return
 
 func _update_interaction_hint() -> void:
