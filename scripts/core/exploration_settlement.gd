@@ -45,6 +45,16 @@ static func prepare(service, failed: bool) -> Dictionary:
         return {"ok": false, "error": "库存已变动，请重新检查"}
     var candidate: Dictionary = state.duplicate(true)
     candidate.inventory = change.inventory
+    if candidate.has("economy"):
+        for resource in squad.used:
+            var count := mini(int(squad.used[resource]),int(candidate.economy.restricted.get(resource,0)))
+            candidate.economy.restricted[resource] = int(candidate.economy.restricted.get(resource,0))-count
+            candidate.economy.new_goods[resource] = maxi(0,int(candidate.economy.new_goods.get(resource,0))-int(squad.used[resource]))
+            if resource == "ammo" and not candidate.economy.voucher.is_empty():
+                candidate.economy.voucher.ammo_left = maxi(0,int(candidate.economy.voucher.ammo_left)-count)
+        for resource in kept:
+            if registry.get_row("resources",resource).get("category") != "quest":
+                candidate.economy.new_goods[resource] = int(candidate.economy.new_goods.get(resource,0))+int(kept[resource])
     var summary: Dictionary = squad.settlement(failed)
     var recovery: Dictionary = summary.recovery
     if run.objective_item_obtained:
@@ -84,18 +94,10 @@ static func prepare(service, failed: bool) -> Dictionary:
     candidate.visit = summary.visit
     candidate.run_counter = int(state.run_counter) + 1
     candidate.exploration = {}
-    var warehouse_limit := 0.0
-    for car in candidate.train.get("cars", []):
-        var car_config: Dictionary = registry.get_row("train_car_types", car.get("car_type_id", ""))
-        warehouse_limit += float(car_config.get("base_capacity", 0))
-        for module_id in car.get("installed_modules", []):
-            warehouse_limit += float(registry.get_row("train_modules", module_id).get("capacity_bonus", 0))
-    var warehouse_weight := 0.0
-    for resource_id in candidate.inventory:
-        warehouse_weight += float(registry.get_row("resources", resource_id).get("unit_weight", 0)) * int(candidate.inventory[resource_id])
+    var mass: Dictionary = preload("res://scripts/core/economy_policy.gd").mass(registry,candidate)
     var overflow := {}
-    if warehouse_weight > warehouse_limit:
-        var excess := warehouse_weight - warehouse_limit
+    if mass.warehouse > mass.capacity or mass.towed > float(registry.get_document("train_rules").traction_capacity):
+        var excess := maxf(mass.warehouse-mass.capacity,mass.towed-float(registry.get_document("train_rules").traction_capacity))
         var ids: Array = kept.keys()
         ids.reverse()
         for resource_id in ids:
@@ -127,6 +129,7 @@ static func prepare(service, failed: bool) -> Dictionary:
             "result": {"ok": true, "pending": true, "settlement_id": settlement_id}}
     var keys := [
         "inventory",
+        "economy",
         "crew",
         "visit",
         "run_counter",

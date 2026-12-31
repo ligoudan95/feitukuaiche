@@ -177,7 +177,7 @@ func _test_dialogue_contract() -> Dictionary:
 func _test_guidance() -> Dictionary:
     var c := _new_context()
     c.state.train.fuel_amount = 3
-    if not c.quests.guidance().contains("还缺 2"):
+    if not c.quests.guidance().contains("还缺 3"):
         return {"ok": false, "error": "油耗缺口不符"}
     c.state.train.fuel_amount = 30
     c.travel.start_travel("old_yard")
@@ -263,6 +263,7 @@ func _test_remove_refund() -> Dictionary:
     var install_result: Dictionary = train.install_module(1, "disassembly_bench")
     if not install_result.get("ok", false):
         return {"ok": false, "error": "拆除测试的前置安装失败"}
+    _commission(context)
     var remove_result: Dictionary = train.remove_module(1, "disassembly_bench")
     if not remove_result.get("ok", false):
         return {"ok": false, "error": "拆解台拆除失败"}
@@ -287,10 +288,11 @@ func _test_refit_preview() -> Dictionary:
         return {"ok": false, "error": "缺料报价错误"}
     c.state.inventory.scrap = 18
     var quote: Dictionary = train.preview_change(1, bench, false)
-    if not quote.ok or quote.after.power_used != 4 or quote.after.weight != 36 or quote.amounts.credit.after != 260:
+    if not quote.ok or quote.after.power_used != 0 or quote.after.weight != 36 or quote.amounts.credit.after != 260:
         return {"ok": false, "error": "预览结果错误"}
     if not train.commit_change(quote).ok or train.get_car_summary(1) != quote.after:
         return {"ok": false, "error": "提交与报价不一致"}
+    _commission(c)
     before = c.state.duplicate(true)
     if train.commit_change(quote).ok or c.state != before:
         return {"ok": false, "error": "重复安装扣款"}
@@ -456,7 +458,7 @@ func _test_route_quote() -> Dictionary:
     quote = c.travel.preview_route("old_yard")
     if quote.blocked_reason.is_empty() or c.travel.start_travel("old_yard", quote).ok:
         return {"ok": false, "error": "油耗不足未拦截"}
-    c.state.train.fuel_amount = 5
+    c.state.train.fuel_amount = 6
     c.state.inventory.mechanical_part = 0
     quote = c.travel.preview_route("old_yard")
     if not c.travel.start_travel("old_yard", quote).ok or c.travel.get_event_options() != quote.options:
@@ -474,8 +476,8 @@ func _test_route_quote() -> Dictionary:
     return {"ok": c.travel.resolve_pending_event("search_parts").ok and c.state.current_node_id == "old_yard"}
 
 func _test_rail_outcomes() -> Dictionary:
-    var expected := {"pay_parts": [2, 25, 1.0], "engineer_repair": [4, 25, 1.0],
-        "search_parts": [6, 25, 0.95], "detour": [6, 22, 1.0]}
+    var expected := {"pay_parts": [2, 24, 1.0], "engineer_repair": [4, 24, 1.0],
+        "search_parts": [6, 24, 0.95], "detour": [6, 21, 1.0]}
     for id in expected:
         var c := _new_context()
         var quote: Dictionary = c.travel.preview_route("old_yard")
@@ -486,7 +488,7 @@ func _test_rail_outcomes() -> Dictionary:
         if not result.ok or c.state.travel_history.size() != 1:
             return {"ok": false, "error": "未完成行程 " + id}
         var record: Dictionary = c.state.travel_history[0]
-        if record.option_id != id or record.extra_fuel != 25 - expected[id][1] or record.fuel_cost != quote.fuel_cost:
+        if record.option_id != id or record.extra_fuel != 24 - expected[id][1] or record.fuel_cost != quote.fuel_cost:
             return {"ok": false, "error": "历史费用或选项错误 " + id}
         if c.state.inventory.mechanical_part != expected[id][0] or c.state.train.fuel_amount != expected[id][1]:
             return {"ok": false, "error": "材料或油耗不符 " + id}
@@ -521,7 +523,7 @@ func _test_route_preview() -> Dictionary:
     var preview: Dictionary = travel.preview_route("old_yard")
     if not preview.get("ok", false):
         return {"ok": false, "error": "旧货场路线预览失败"}
-    if int(preview.get("fuel_cost", 0)) != 5:
+    if int(preview.get("fuel_cost", 0)) != 6:
         return {"ok": false, "error": "路线燃料计算错误，实际 %s" % preview.get("fuel_cost", 0)}
     if preview.get("event_id", "") != "broken_rail":
         return {"ok": false, "error": "路线没有关联断轨事件"}
@@ -795,13 +797,16 @@ func _test_reward_flow() -> Dictionary:
     if c.train.install_module(1, "disassembly_bench").ok or c.state != before:
         return {"ok": false, "error": "安装失败扣款"}
     c.state.inventory.scrap = 18
+    c.exploration.dismiss_report()
     c.train.install_module(1, "disassembly_bench")
+    _commission(c)
     if c.travel.start_travel("red_relay").ok or not q.unlock_red_relay().ok or not q.unlock_red_relay().already_unlocked:
         return {"ok": false, "error": "独立开放操作错误"}
     c.train.remove_module(1, "disassembly_bench")
     before = c.state.duplicate(true)
     if c.travel.start_travel("red_relay").ok or c.state != before:
         return {"ok": false, "error": "拆台后仍可出发"}
+    c.exploration.dismiss_report()
     c.train.install_module(1, "disassembly_bench")
     c.state.train.fuel_amount = 0
     before = c.state.duplicate(true)
@@ -826,7 +831,9 @@ func _test_m4_save() -> Dictionary:
             return {"ok": false, "error": "进度或队伍未恢复"}
         if stage == "ready":
             c.quests.claim_reward("quest_departure")
+            c.exploration.dismiss_report()
             c.train.install_module(1, "disassembly_bench")
+            _commission(c)
             c.quests.unlock_red_relay()
         elif not c.quests.claim_reward("quest_departure").already_claimed or c.state.inventory.credit != 380 or not c.travel.preview_route("red_relay").has_requirement:
             return {"ok": false, "error": "读档重复领取或路线丢失"}
@@ -842,7 +849,7 @@ func _test_m4_save() -> Dictionary:
     for item in paths:
         if FileAccess.file_exists(item):
             DirAccess.remove_absolute(ProjectSettings.globalize_path(item))
-    return {"ok": migrated.content_version == 3 and migrated.inventory == old.inventory and migrated.train == old.train and not migrated.unlocked_modules.has("disassembly_bench") and migrated.quests.quest_departure.status == "active"}
+    return {"ok": migrated.content_version == 3 and migrated.inventory == old.inventory and migrated.train.fuel_amount == old.train.fuel_amount and migrated.train.cars[0].car_type_id == old.train.cars[0].car_type_id and not migrated.unlocked_modules.has("disassembly_bench") and migrated.quests.quest_departure.status == "active"}
 
 func _test_bad_config() -> Dictionary:
     var registry = _new_context().registry
@@ -909,7 +916,9 @@ func _test_presets() -> Dictionary:
         _open_box(c.exploration,"shelf_crate")
         c.exploration.extract()
         c.quests.claim_reward("quest_departure")
+        c.exploration.dismiss_report()
         c.train.install_module(1, "disassembly_bench")
+        _commission(c)
         c.quests.unlock_red_relay()
         if not c.travel.start_travel("red_relay").ok or not c.quests.claim_reward("quest_red_relay").ok:
             return {"ok": false, "error": "无法完成路线 %s" % scale}
@@ -1030,3 +1039,13 @@ func _test_projectile_guards() -> Dictionary:
     c.registry._validate_feedback()
     var errors := " / ".join(c.registry.get_errors())
     return {"ok": errors.contains("settings.projectile_speed_mps") and errors.contains("weapons.csv.smg_basic.ammo_cost_per_shot")}
+
+# Current baseline requires a deliberate power and commissioning action.
+func _commission(c: Dictionary) -> void:
+    if c.state.get("last_exploration_result",{}).get("report",{}).get("unread",false):
+        c.exploration.dismiss_report()
+    if c.state.economy.commissioned: return
+    var service = preload("res://scripts/core/economy_service.gd").new()
+    service.setup(c.registry,c.state)
+    service.commit(service.preview("power",{"car_id":"car_2","id":"disassembly_bench"}))
+    service.commit(service.preview("commission",{"car_id":"car_2"}))

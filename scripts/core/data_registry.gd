@@ -2,7 +2,7 @@ extends RefCounted
 
 const CONFIG_ROOT := "res://config_demo/"
 const CSV_FILES := ["protagonists", "equipment", "resources", "train_car_types", "train_modules", "companions", "weapons", "enemies", "maps"]
-const JSON_FILES := ["party_rules", "skills", "specialties", "initial_state", "loot_tables", "quests", "events", "routes", "explorations", "input_actions", "debug", "feedback", "combat_rules", "enemy_behaviors", "presentation"]
+const JSON_FILES := ["party_rules", "skills", "specialties", "initial_state", "loot_tables", "quests", "events", "routes", "explorations", "input_actions", "debug", "feedback", "combat_rules", "enemy_behaviors", "presentation", "train_rules", "station_offers", "recipes"]
 
 var tables: Dictionary = {}
 var documents: Dictionary = {}
@@ -33,6 +33,8 @@ func validate_all()->bool:
         preload("res://scripts/core/yard_validation.gd").new().validate(self, errors)
     if errors.is_empty():
         preload("res://scripts/core/crew_config_validator.gd").validate(self,errors)
+    if errors.is_empty():
+        preload("res://scripts/core/economy_validator.gd").validate_config(self, errors)
     return errors.is_empty()
 
 func get_row(table_name: String, row_id: String) -> Dictionary:

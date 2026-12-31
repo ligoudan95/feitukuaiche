@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "station_id": "ash_station",
+  "fuel_price": 3,
+  "medical": {
+    "light": 10,
+    "heavy": 20,
+    "well": 10
+  },
+  "resources": {
+    "ammo": 2,
+    "medical_supply": 16,
+    "scrap": 3,
+    "mechanical_part": 12,
+    "electronic_part": 18
+  },
+  "equipment": {
+    "smg_basic": {
+      "buy": 65,
+      "sell": 26
+    },
+    "rifle_basic": {
+      "buy": 80,
+      "sell": 32
+    },
+    "shotgun_basic": {
+      "buy": 70,
+      "sell": 28
+    },
+    "plate_vest": {
+      "buy": 60,
+      "sell": 24
+    },
+    "field_pouch": {
+      "buy": 36,
+      "sell": 14
+    }
+  },
+  "car_type_id": "cargo"
+}

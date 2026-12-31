@@ -51,6 +51,12 @@ if ($LASTEXITCODE -ne 0 -or $m9 -notmatch "M9 checks: [1-9][0-9]*, failures: 0" 
     throw "M9 搜刮、负重与结算专项验证失败"
 }
 
+$m10 = (& $GodotPath --headless --path (Get-Location).Path --script res://tests/run_m10_tests.gd 2>&1 | Out-String)
+Write-Output $m10
+if ($LASTEXITCODE -ne 0 -or $m10 -notmatch "M10 checks: [1-9][0-9]*, failures: 0" -or $m10 -match "ERROR:|instances were leaked") {
+    throw "M10 经营、生产、往返与救援验证失败"
+}
+
 $architecture = (& $GodotPath --headless --path (Get-Location).Path --script res://tests/run_architecture_tests.gd 2>&1 | Out-String)
 Write-Output $architecture
 if ($LASTEXITCODE -ne 0 -or $architecture -notmatch "M8.5 checks: [1-9][0-9]*, failures: 0" -or $architecture -match "ERROR:|instances were leaked") {
@@ -65,6 +71,13 @@ foreach ($phase in @("write", "read")) {
         throw "W04 设置持久化验证失败 $phase"
     }
 }
+foreach ($phase in @("write", "read")) {
+    $economyResume = (& $GodotPath --headless --path (Get-Location).Path --script res://tests/run_m10_resume.gd -- $phase $slot 2>&1 | Out-String)
+    Write-Output $economyResume
+    if ($LASTEXITCODE -ne 0 -or $economyResume -notmatch "M10 resume passed: $phase" -or $economyResume -match "ERROR:") {
+        throw "M10 经营跨进程恢复失败 $phase"
+    }
+}
 foreach ($phase in @("departure", "extraction", "yard", "relay", "finished")) {
     $resume = (& $GodotPath --headless --path (Get-Location).Path --quit-after 100 --script res://tests/run_m5_resume.gd -- $phase $slot 2>&1 | Out-String)
     Write-Output $resume
@@ -75,7 +88,7 @@ foreach ($phase in @("departure", "extraction", "yard", "relay", "finished")) {
 
 $sceneOutput = (& $GodotPath --headless --path (Get-Location).Path --quit-after 1800 --scene res://tests/SceneValidation.tscn 2>&1 | Out-String)
 Write-Output $sceneOutput
-if ($LASTEXITCODE -ne 0 -or $sceneOutput -notmatch "Headless scene validation passed") {
+if ($LASTEXITCODE -ne 0 -or $sceneOutput -notmatch "Headless scene validation passed" -or $sceneOutput -match "ERROR:|SCRIPT ERROR|instances were leaked") {
     throw "第二层场景交互测试失败"
 }
 

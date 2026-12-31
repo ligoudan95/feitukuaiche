@@ -25,6 +25,7 @@ var companion_service
 var data_registry
 var save_service
 var inventory_service
+var economy_service
 var train_service
 var travel_service
 var exploration_service
@@ -115,6 +116,7 @@ func _clear_session() -> void:
 	game_state = {}
 	inventory_service = null
 	train_service = null
+	economy_service = null
 	travel_service = null
 	exploration_service = null
 	companion_service = null
@@ -128,6 +130,8 @@ func _rebuild_services() -> void:
 	inventory_service.setup(data_registry, game_state)
 	train_service = TrainServiceScript.new()
 	train_service.setup(data_registry, inventory_service, game_state)
+	economy_service = preload("res://scripts/core/economy_service.gd").new()
+	economy_service.setup(data_registry, game_state)
 	travel_service = TravelServiceScript.new()
 	travel_service.setup(data_registry, inventory_service, train_service, game_state)
 	companion_service=preload("res://scripts/core/companion_service.gd").new()

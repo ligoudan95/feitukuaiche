@@ -24,7 +24,7 @@ static func valid(model) -> bool:
             state.growth.get("unlocked")
             != (state.get("quests", {}).get(perks.quest, {}).get("status") == "claimed")
         )
-        or state.growth.get("choice") != ("fast" if state.growth.unlocked else "")
+        or (state.growth.get("choice") not in ["fast","recycle"] if state.growth.unlocked else state.growth.get("choice") != "")
     ):
         return false
     for key in ["ammo", "medical_supply"]:

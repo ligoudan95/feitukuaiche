@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "recipes": {
+    "disassembly": {
+      "display_name": "拆解零件",
+      "module_id": "disassembly_bench",
+      "input": {
+        "scrap": 4
+      },
+      "output": {
+        "mechanical_part": 1
+      }
+    },
+    "ammunition": {
+      "display_name": "制造弹药",
+      "module_id": "ammo_bench",
+      "input": {
+        "mechanical_part": 1
+      },
+      "output": {
+        "ammo": 8
+      }
+    }
+  }
+}

@@ -1,4 +1,13 @@
 {
-  "version":1, "quest":"quest_departure", "gesture_m":1, "fast_cast":0.3,
-  "recycle":{"recipe":"disassembly","batch":3,"refund":"scrap","amount":1,"available":false}
+  "version": 1,
+  "quest": "quest_departure",
+  "gesture_m": 1,
+  "fast_cast": 0.3,
+  "recycle": {
+    "recipe": "disassembly",
+    "batch": 3,
+    "refund": "scrap",
+    "amount": 1,
+    "available": true
+  }
 }

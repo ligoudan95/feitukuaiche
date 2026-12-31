@@ -69,6 +69,8 @@ func claim_reward(id: String) -> Dictionary:
     if not change.ok:return change
     var candidate:Dictionary=state.duplicate(true)
     candidate.inventory=change.inventory
+    var mass_error: String = preload("res://scripts/core/economy_policy.gd").fits(registry,candidate)
+    if not mass_error.is_empty(): return {"ok":false,"error":mass_error}
     candidate.unlocked_modules=modules
     candidate.quests[id]={"status":"claimed","claimed_at_node":state.current_node_id}
     for next_id in definitions[id].unlocks:
@@ -100,6 +102,7 @@ func relay_status() -> Dictionary:
 
 func guidance() -> String:
     var step := next_step()
+    if step == "commission": return "在工坊启动拆解台，并完成首次调试后开放红沙"
     if step == "event":
         return registry.label(step)
     if state.get("last_exploration_result", {}).get("report", {}).get("unread", false):
@@ -144,6 +147,7 @@ func next_step() -> String:
         var gate := relay_status()
         if not gate.installed:
             return "install"
+        if not state.economy.commissioned: return "commission"
         return "travel" if gate.unlocked else "open"
     var yard: Dictionary = registry.get_document("explorations").maps.old_yard
     if travel.get_current_node_id() == "ash_station":

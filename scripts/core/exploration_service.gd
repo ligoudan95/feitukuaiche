@@ -342,6 +342,8 @@ func resolve_pending_settlement(drop_overflow := true) -> Dictionary:
         var overflow: Dictionary = pending.get("overflow", {})
         if candidate.get("last_exploration_result", {}).has("resources"):
             for resource_id in overflow:
+                if candidate.has("economy"):
+                    candidate.economy.new_goods[resource_id] = maxi(0,int(candidate.economy.new_goods.get(resource_id,0))-int(overflow[resource_id]))
                 var held := int(candidate.last_exploration_result.resources.get(resource_id, 0))
                 candidate.last_exploration_result.resources[resource_id] = maxi(0, held - int(overflow[resource_id]))
                 if candidate.last_exploration_result.resources[resource_id] <= 0:
@@ -349,7 +351,7 @@ func resolve_pending_settlement(drop_overflow := true) -> Dictionary:
         candidate.pending_settlement = {}
         var expected := {}
         var changes := {}
-        for key in ["inventory", "crew", "visit", "run_counter", "exploration", "last_exploration_result", "cleared_exploration_maps", "yard_corpses", "pending_settlement"]:
+        for key in ["inventory", "economy", "crew", "visit", "run_counter", "exploration", "last_exploration_result", "cleared_exploration_maps", "yard_corpses", "pending_settlement"]:
             if candidate.has(key) or state.has(key):
                 expected[key] = {"present": state.has(key), "value": state.get(key)}
                 changes[key] = candidate.get(key, {})

@@ -1,0 +1,172 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+PASS  配置加载
+PASS  输入设备、按键冲突与保留键
+PASS  设置损坏回退与写入重试
+PASS  输入配置错误定位
+PASS  显示设置升级和越界拒绝
+PASS  对白去重、无线电与日志校验
+PASS  材料缺口、目标优先与空箱过滤
+PASS  安装和重复安装
+PASS  车厢兼容性
+PASS  拆除返还
+PASS  返还失败不改变车厢
+PASS  改造报价、缺口与重复提交
+PASS  改造在途限制、库存变化与返还上限
+PASS  改造配置错误定位
+PASS  临时存档读写
+PASS  连续存档备份
+PASS  损坏正式存档回退备份
+PASS  路线预览与燃料计算
+PASS  发车报价复核与事件缺口
+PASS  断轨四项报价与行程记录
+PASS  断轨配置错误定位
+PASS  麦的断轨抢修
+PASS  断轨失败恢复
+PASS  旅行重复请求拒绝
+PASS  旅行中断存档恢复
+PASS  旧货场探索搜刮撤离
+PASS  整备、耗弹与摘要只读回看
+PASS  结算摘要兼容与异常档校验
+PASS  探索倒地保留任务物品
+PASS  编队校验、停靠和入口限制
+PASS  任的侦察与苏的恢复
+PASS  倒地重进与撤离原子性
+PASS  主线奖励与红沙门槛
+PASS  领取前后读档与旧版迁移
+PASS  M4 配置错误定位
+PASS  异常档与临时文件恢复
+M5 balance 0.5 fuel=15 { "credit": 230, "scrap": 4, "mechanical_part": 6, "electronic_part": 6, "medical_supply": 2, "ammo": 30, "railway_map": 1 }
+M5 balance 1.0 fuel=15 { "credit": 380, "scrap": 13, "mechanical_part": 9, "electronic_part": 6, "medical_supply": 4, "ammo": 60, "railway_map": 1 }
+M5 balance 1.5 fuel=15 { "credit": 530, "scrap": 22, "mechanical_part": 12, "electronic_part": 6, "medical_supply": 5, "ammo": 90, "railway_map": 1 }
+PASS  低中高物资固定路线
+PASS  三把武器的弹耗、射程和伤害
+PASS  弹道扫掠、前后遮挡与击败
+PASS  无弹、冷却、离场和错误配置
+M1/M2/M3/M4/M5 headless tests passed: 40
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+route side=false seconds=9.96666666666674 contacts=["raider_entrance", "hound_shelf", "raider_repair"] hp=72
+route side=true seconds=14.5333333333336 contacts=["raider_entrance", "hound_shelf", "raider_shelf", "raider_repair", "hound_side"] hp=100
+M7 sample poses: 272
+M7 checks: 205, failures: 0
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+M8 route ["engineer_mai", "scout_ren"] side=false time=9.9 ammo=17 hp=[100, 110, 90]
+M8 route ["engineer_mai", "scout_ren"] side=true time=14.23 ammo=19 hp=[110, 120, 90]
+M8 route ["engineer_mai", "medic_su"] side=false time=9.93 ammo=16 hp=[100, 120, 100]
+M8 route ["engineer_mai", "medic_su"] side=true time=14.32 ammo=21 hp=[110, 120, 100]
+M8 route ["scout_ren", "medic_su"] side=false time=9.93 ammo=13 hp=[100, 90, 100]
+M8 route ["scout_ren", "medic_su"] side=true time=14.27 ammo=15 hp=[110, 90, 100]
+M8 checks: 335, failures: 0
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+M9 checks: 32, failures: 0
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+M10 checks: 361, failures: 0
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+M8.5 checks: 71, failures: 0
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+Settings passed: write
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+Settings passed: read
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+M10 resume passed: write
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+M10 resume passed: read
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+M5 resume passed: departure
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+M5 resume passed: extraction
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+M5 resume passed: yard
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+M5 resume passed: relay
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+M5 resume passed: finished
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+Train layout (1280, 720) scale 90 stage (878.0, 472.0) pan 192.492576419214
+Train layout (1280, 720) scale 130 stage (484.0, 250.0) pan 131.24192139738
+Train layout (1920, 1080) scale 90 stage (878.0, 472.0) pan 192.492576419214
+Train layout (1920, 1080) scale 130 stage (484.0, 250.0) pan 131.24192139738
+Train layout (2560, 1080) scale 90 stage (1304.0, 472.0) pan 258.717903930131
+Train layout (2560, 1080) scale 130 stage (779.0, 250.0) pan 177.102183406113
+Headless scene validation passed: 629
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+[   0% ] [90m[1mfirst_scan_filesystem[22m | Started 项目初始化 (5 steps)[39m[0m
+[   0% ] [90m[1mfirst_scan_filesystem[22m | 正在扫描文件结构……[39m[0m
+[  16% ] [90m[1mfirst_scan_filesystem[22m | 正在加载全局类名……[39m[0m
+[  33% ] [90m[1mfirst_scan_filesystem[22m | 正在校验 GDExtension……[39m[0m
+[  50% ] [90m[1mfirst_scan_filesystem[22m | 正在创建自动加载脚本……[39m[0m
+[  66% ] [90m[1mfirst_scan_filesystem[22m | 正在初始化插件……[39m[0m
+MCP | plugin disabled in headless mode
+[  83% ] [90m[1mfirst_scan_filesystem[22m | 正在启动文件扫描……[39m[0m
+[92m[ DONE ][39m [1mfirst_scan_filesystem[22m
+[0m
+[   0% ] [90m[1mupdate_scripts_classes[22m | Started 正在注册全局类…… (4 steps)[39m[0m
+[   0% ] [90m[1mupdate_scripts_classes[22m | [39m[0m
+[  20% ] [90m[1mupdate_scripts_classes[22m | [39m[0m
+[  40% ] [90m[1mupdate_scripts_classes[22m | [39m[0m
+[  60% ] [90m[1mupdate_scripts_classes[22m | [39m[0m
+[92m[ DONE ][39m [1mupdate_scripts_classes[22m
+[0m
+[   0% ] [90m[1mloading_editor_layout[22m | Started 正在加载编辑器 (5 steps)[39m[0m
+[   0% ] [90m[1mloading_editor_layout[22m | 正在加载编辑器布局……[39m[0m
+[  16% ] [90m[1mloading_editor_layout[22m | 正在加载停靠面板……[39m[0m
+[  33% ] [90m[1mloading_editor_layout[22m | 正在重新打开场景……[39m[0m
+[  50% ] [90m[1mloading_editor_layout[22m | 正在加载中央编辑器布局……[39m[0m
+[  66% ] [90m[1mloading_editor_layout[22m | 正在加载插件窗口布局……[39m[0m
+[  83% ] [90m[1mloading_editor_layout[22m | 编辑器布局就绪。[39m[0m
+[92m[ DONE ][39m [1mloading_editor_layout[22m
+[0m
+
+Three-layer headless validation passed

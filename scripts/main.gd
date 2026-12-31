@@ -33,6 +33,8 @@ var party_box: VBoxContainer
 var quest_box: VBoxContainer
 var page := "train"
 var preview: Dictionary = {}
+var economy_quote: Dictionary = {}
+var economy_amount := 1
 var return_scroll := 0
 var return_focus := ""
 var car_scroll := 0
@@ -121,7 +123,7 @@ func _build_ui() -> void:
 	status_label = Panels.label(root, "", 16, Panels.GOLD)
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	navigation = Panels.row(root)
-	for item in [["party", "队伍"], ["stock", "仓库"], ["quests", "任务"], ["route", "铁路图"]]:
+	for item in [["station", "站台"], ["party", "队伍"], ["stock", "仓库"], ["quests", "任务"], ["route", "铁路图"]]:
 		var button := Panels.button(navigation, item[1], _show_page.bind(item[0]))
 		button.name = item[0]
 		button.toggle_mode = true
@@ -170,6 +172,8 @@ func _refresh() -> void:
 		car.toggle_mode = true
 		car.button_pressed = profile.last_car == i
 		car.tooltip_text = "%s  ·  车况 %d%%" % [_module_names(cars[i].installed_modules), roundi(cars[i].condition * 100)]
+	if cars.size() < int(App.data_registry.get_document("train_rules").max_cars):
+		Panels.button(car_buttons,"空车位  +",_economy_preview.bind("car_buy",{}))
 	_add_button(car_buttons, "车头", _show_page.bind("cab"))
 	if profile.focused >= 0:
 		_add_button(car_buttons, "全景", _overview)
@@ -210,6 +214,10 @@ func _refresh_panel() -> void:
 	back_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	back_button.text = "取消预览" if not preview.is_empty() else ("返回全景" if page == "car" else "返回")
 	match page:
+		"station":
+			preload("res://scripts/economy_panels.gd").station(self)
+		"economy_confirm":
+			preload("res://scripts/economy_panels.gd").quote(self,economy_quote)
 		"prepare":
 			_show_preparation()
 		"summary":
@@ -241,9 +249,12 @@ func _refresh_panel() -> void:
 				_crew_link("intel", "观察位")
 				_add_button(side, "查看铁路图", _show_page.bind("route"))
 			else:
-				_heading(side, "仓库  /  物资总重 %.1f" % App.inventory_service.get_total_weight())
+				_heading(side, "仓库  /  物资总重 %.1f" % train.mass.warehouse)
+				Panels.stat(side,"仓容","%.2f / %.0f 千克" % [train.mass.warehouse,train.mass.capacity])
 				for id in App.game_state.inventory:
 					Panels.stat(side, App.data_registry.get_row("resources", id).display_name, str(App.inventory_service.get_amount(id)))
+					if App.data_registry.get_row("resources",id).category not in ["quest","currency"]:
+						preload("res://scripts/economy_panels.gd").operation(self,side,"丢弃一份 "+App.data_registry.get_row("resources",id).display_name,"discard",{"id":id})
 		"party":
 			party_box = side
 			_refresh_party()
@@ -325,6 +336,10 @@ func _back() -> bool:
 	if conversation.visible:
 		conversation.finish(true)
 		return true
+	if page == "economy_confirm":
+		economy_quote = {}
+		_show_page(return_page)
+		return true
 	if page == "journal":
 		_show_page("quests")
 		return true
@@ -390,8 +405,8 @@ func _crew_link(role: String, position_name: String) -> void:
 	for id in App.data_registry.get_table("companions"):
 		var member: Dictionary = App.data_registry.get_row("companions", id)
 		if member.train_role == role:
-			var duty := "出战中" if id in App.game_state.active_companions else "休整中"
-			_add_button(side, "%s  ·  %s  /  %s" % [position_name, member.display_name, duty], _show_page.bind("party"))
+			var duty := "已指派" if App.game_state.economy.jobs.get(role) == id else "未指派"
+			_add_button(side, "%s  ·  %s  /  %s" % [position_name, member.display_name, duty], _economy_preview.bind("job",{"id":"" if App.game_state.economy.jobs.get(role) == id else id,"role":role}))
 
 func _refresh_travel() -> void:
 	var current: String = App.travel_service.get_current_node_id()
@@ -460,10 +475,17 @@ func _show_map() -> void:
 	Panels.stat(side, "距离", "%.1f 公里" % route.distance_km)
 	Panels.stat(side, "路线风险", "%.0f%%" % (route.risk * 100))
 	Panels.stat(side, "本段燃料", "消耗 %d" % route.fuel_cost)
+	Panels.stat(side, "运输总重", "%.2f 千克" % route.transport_weight)
+	if route.ticket_covered > 0:
+		Panels.stat(side, "车票补差", str(route.ticket_covered))
+	if current == "ash_station" and destination == "old_yard":
+		_note(side,"旧货场返站估计 %d 油，满载上限 %d 油，到站按实际载重重新报价。" % [route.return_fuel_current,route.return_fuel_full])
 	if route.can_afford_fuel:
-		Panels.stat(side, "剩余燃料", "%d → %d" % [route.current_fuel, route.current_fuel - route.fuel_cost])
+		Panels.stat(side, "剩余燃料", "%d → %d" % [route.current_fuel, route.current_fuel - route.tank_cost])
 	if not route.event_id.is_empty():
 		_note(side, "必遇  ·  " + route.event_name, true)
+		if route.observer_id == "scout_ren":
+			_note(side,"任的观察岗报告  ·  额外燃料上限 %d" % route.max_extra_fuel)
 	else:
 		_note(side, "本段无铁路事件，确认后直接到站。")
 	if route_quote.is_empty():
@@ -656,6 +678,7 @@ func _show_car() -> void:
 	_note(side, "结构 %.0f    重量 %.1f    容量 %.0f\n电力 %.0f / %.0f" % [car.structure, car.weight, car.capacity, car.power_used, car.power_output])
 	if car.car_type_id == "workshop":
 		_crew_link("workshop", "工坊技师")
+	preload("res://scripts/economy_panels.gd").car(self,car)
 	var compatible: Array = App.train_service.compatible_modules(profile.focused)
 	for id in car.installed_modules:
 		var button := Panels.button(side, "已装  ·  " + profile.slot_names[id] + "  /  查看拆除", _select_module.bind(id, true))
@@ -691,6 +714,7 @@ func _select_module(id: String, removing: bool) -> void:
 	return_focus = ("Remove_" if removing else "Install_") + id
 	return_scroll = side_scroll.scroll_vertical
 	preview = App.train_service.preview_change(profile.focused, id, removing)
+	preview["transaction"] = App.economy_service.preview("refit",{"car_id":App.train_service.get_car(profile.focused).instance_id,"id":id,"removing":removing})
 	side_scroll.scroll_vertical = 0
 	_refresh_panel()
 	back_button.grab_focus()
@@ -705,7 +729,7 @@ func _show_preview() -> void:
 	elif id == "shelf_rack":
 		_note(side, "增加货运车厢容量。")
 	elif id in ["ammo_bench", "repair_crane"]:
-		_note(side, "制弹功能尚未开放。" if id == "ammo_bench" else "吊机维修功能尚未开放。")
+		_note(side, "安装后可切换供电并制造弹药。" if id == "ammo_bench" else "吊机维修功能尚未开放。")
 	if not preview.ok:
 		_note(side, _unlock_hint(module.unlock_quest_id) if preview.locked else preview.error, true)
 	for resource_id in preview.amounts:
@@ -727,7 +751,7 @@ func _show_preview() -> void:
 	if removing:
 		_note(side, "重装消耗  " + App.data_registry.describe_resources(preview.cost))
 	elif after.power_used > after.power_output:
-		_note(side, "额定用电超过车厢供电，当前版本仅记录安装。", true)
+		_note(side, "安装后保持停机，可通过启动预览确认分时供电。", true)
 	if preview.locked and not removing:
 		Panels.button(actions, "查看解锁任务", _show_page.bind("quests")).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	elif preview.ok:
@@ -738,7 +762,7 @@ func _show_preview() -> void:
 func _commit(quote: Dictionary) -> void:
 	if preview.is_empty() or not is_same(quote, preview) or page != "car":
 		return
-	var result: Dictionary = App.train_service.commit_change(quote)
+	var result: Dictionary = App.economy_service.commit(quote.transaction)
 	preview = {}
 	if result.ok:
 		if not quote.removing:
@@ -837,7 +861,7 @@ func _refresh_party() -> void:
 		"lead_lan":
 			_note(party_box,"掩护 %.0f → %.0f 米，降低 %.0f%% 伤害，受击仍会中断救援。%s"%[skill.radius,skill.radius+perks.gesture_m,skill.armor*100,"调车手势已解锁" if learned else "寻图领奖后扩大范围"])
 		"engineer_mai":
-			_note(party_box,"架设 %.1f → %.1f 秒 · %s。材料回收随工坊生产开放。"%[skill.cast,perks.fast_cast,"快速架设已生效" if learned else "寻图领奖后解锁"])
+			_note(party_box,"架设 %.1f → %.1f 秒 · %s，可在工坊重选专长。"%[skill.cast,perks.fast_cast if learned and App.game_state.growth.choice == "fast" else skill.cast,("材料回收已选择" if App.game_state.growth.choice == "recycle" else "快速架设已选择") if learned else "寻图领奖后解锁"])
 		"scout_ren":
 			_note(party_box,"标记保留最后观察点，作为默认集火目标。无增伤。")
 		"medic_su":
@@ -1017,3 +1041,18 @@ func _debug(command: String, resource_id := "") -> void:
 	var result := App.debug_command(command, resource_id)
 	status_label.text = App.data_registry.label("debug_ok") if result.ok else result.error
 	_refresh()
+
+func _economy_preview(action: String, args: Dictionary = {}) -> void:
+	return_page = page
+	var selected: Dictionary = args.duplicate(true)
+	if action in ["buy","sell","fuel"]: selected.amount = economy_amount
+	economy_quote = App.economy_service.preview(action,selected)
+	_show_page("economy_confirm")
+
+func _economy_commit(quote: Dictionary) -> void:
+	if page != "economy_confirm" or quote != economy_quote: return
+	var result: Dictionary = App.economy_service.commit(quote)
+	status_label.text = "办理完成" if result.ok else result.error
+	if result.ok: _checkpoint()
+	economy_quote = {}
+	_show_page(return_page)

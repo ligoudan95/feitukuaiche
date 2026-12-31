@@ -182,11 +182,13 @@ func _assign(id: String, slot: String, key: String) -> String:
     if not result.ok:
         return result.error
     state.crew = result.crew
+    var storage_error: String = preload("res://scripts/core/economy_policy.gd").fits(db,state)
+    if not storage_error.is_empty(): return storage_error
     return "" if weight(carry()) <= capacity() else "请先减少携行物资"
 
 
 func editable() -> bool:
-    return state.pending_travel.is_empty() and state.get("exploration", {}).is_empty()
+    return state.pending_travel.is_empty() and state.get("exploration", {}).is_empty() and state.get("pending_settlement",{}).is_empty()
 
 
 func loan() -> String:

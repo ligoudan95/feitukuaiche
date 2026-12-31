@@ -58,6 +58,7 @@ func _run() -> void:
     _check(_find_button(main_scene, "拆解台") == null, "新游戏不应提前显示拆解台")
     _check(main_scene.guidance_label.text == App.data_registry.label("prepare"), "出发引导缺失")
     await _train_checks(main_scene, saves)
+    await _economy_ui_checks(main_scene, saves)
     if App.debug_available():
         await _press("调试面板")
         await _press("开发调试")
@@ -103,7 +104,7 @@ func _run() -> void:
     await _press("暂停")
     await _press("返回标题")
     await _press("继续游戏")
-    _check(App.game_state.train.fuel_amount == 25 and not App.game_state.pending_travel.is_empty(), "断轨自动存档续玩异常")
+    _check(App.game_state.train.fuel_amount == 24 and not App.game_state.pending_travel.is_empty(), "断轨自动存档续玩异常")
     await _press("派麦抢修")
     _check(App.travel_service.get_current_node_id() == "old_yard", "处理断轨后没有抵达旧货场")
     await _pause_checks(saves)
@@ -169,7 +170,8 @@ func _run() -> void:
     await _press("取消预览")
     _check(App.train_service.get_car(1).installed_modules.has("disassembly_bench"), "未安装拆解台")
     var installed = scene_tree.current_scene.profile.cars[1]
-    _check(installed.installed_modules.has("disassembly_bench") and scene_tree.current_scene.guidance_label.text == App.data_registry.label("open"), "改造外观或引导未更新")
+    _check(installed.installed_modules.has("disassembly_bench") and App.quest_service.next_step() == "commission", "改造外观或引导未更新")
+    await _commission_ui()
     await _press("前往铁路图开放红沙")
     _check(_find_button(scene_tree.current_scene, "前往红沙") == null, "不应自动开放红沙")
     await _press("开放红沙中继站")
@@ -182,7 +184,7 @@ func _run() -> void:
     await _press("读取")
     _check(App.game_state.inventory.credit == 380 and _find_button(scene_tree.current_scene, "领取 · 旧货场寻图") == null, "读档后重复领取")
     await _press("前往红沙中继站")
-    _check(App.game_state.current_node_id == "old_yard" and App.game_state.train.fuel_amount == 25, "红沙预览提前扣油")
+    _check(App.game_state.current_node_id == "old_yard" and App.game_state.train.fuel_amount == 24, "红沙预览提前扣油")
     await _press("确认发车")
     await _wait_for_arrival()
     _check(App.travel_service.get_current_node_id() == "red_relay", "没有抵达红沙")
@@ -209,11 +211,11 @@ func _run() -> void:
     await _press("前往旧货场")
     await _press("读完")
     await _press("确认发车")
-    _check(saves.load_state().state.pending_travel.fuel_cost == 5, "演出前未保存行程")
+    _check(saves.load_state().state.pending_travel.fuel_cost == 6, "演出前未保存行程")
     await _press("暂停")
     await _press("返回标题")
     await _press("继续游戏")
-    _check(scene_tree.current_scene.page == "event" and App.game_state.train.fuel_amount == 25, "途中退出后重放发车")
+    _check(scene_tree.current_scene.page == "event" and App.game_state.train.fuel_amount == 24, "途中退出后重放发车")
     await _press("派麦抢修")
     await _press("进入旧货场")
     await _press("确认下车")
@@ -416,7 +418,7 @@ func _title_checks(saves: TestSave) -> void:
         _check(App.game_state.is_empty() and FileAccess.get_file_as_string(saves.path) == json, "取消覆盖修改旧档 " + fixture)
         await _press("继续游戏")
         var old:Dictionary=JSON.parse_string(json).state
-        _check(App.game_state.inventory==old.inventory and App.game_state.active_companions==old.active_companions and App.game_state.train==old.train and App.game_state.quests==old.quests and App.game_state.content_version==3 and App.game_state.gear.size()==4, "M5 读档状态差异 " + fixture)
+        _check(App.game_state.inventory==old.inventory and App.game_state.active_companions==old.active_companions and App.game_state.train.fuel_amount==old.train.fuel_amount and App.game_state.train.cars[0].car_type_id==old.train.cars[0].car_type_id and App.game_state.quests==old.quests and App.game_state.content_version==3 and App.game_state.gear.size()==4, "M5 读档状态差异 " + fixture)
         match fixture:
             "new":
                 _check(_find_button(scene_tree.current_scene, "前往旧货场") != null, "初始档缺少旧货场")
@@ -565,7 +567,7 @@ func _departure_checks(main, saves: TestSave) -> void:
     _check(before.inventory == App.game_state.inventory and before.train == App.game_state.train and before.travel_counter == App.game_state.travel_counter, "选线对白改变业务进度")
     before = App.game_state.duplicate(true)
     file = FileAccess.get_file_as_string(saves.path)
-    _check(main.route_quote.fuel_cost == 5 and main.route_quote.options.size() == 4, "发车报价或事件选项缺失")
+    _check(main.route_quote.fuel_cost == 6 and main.route_quote.options.size() == 4, "发车报价或事件选项缺失")
     await _escape()
     _check(main.page == "route" and main.destination == "old_yard" and main.route_quote.is_empty(), "取消发车丢失选线")
     _check(before == App.game_state and FileAccess.get_file_as_string(saves.path) == file, "取消发车消耗或改档")
@@ -593,11 +595,11 @@ func _departure_checks(main, saves: TestSave) -> void:
     await _escape()
     await _wait_for_arrival()
     _check(main.page == "event" and main.rail_map.cards.get_child_count() == 4, "断轨四项未同时显示")
-    _check(App.game_state.travel_counter == 1 and App.game_state.train.fuel_amount == 25, "重复发车扣油")
+    _check(App.game_state.travel_counter == 1 and App.game_state.train.fuel_amount == 24, "重复发车扣油")
     _check(App.unsaved and main.status_label.text.contains("手动重试") and FileAccess.get_file_as_string(saves.path) == file, "写盘失败未保留内存和原档")
     saves.fail_write = false
     await _press("保存")
-    _check(saves.load_state().state.pending_travel.fuel_cost == 5, "发车后未保存已付油耗")
+    _check(saves.load_state().state.pending_travel.fuel_cost == 6, "发车后未保存已付油耗")
     _check(_find_button(main, "绕路前进").text.contains("额外燃料 −3"), "绕路油耗不符")
     for option in main.rail_map.cards.get_children():
         _check(main.rail_map.get_global_rect().encloses(option.get_global_rect()), "断轨选项越界")
@@ -682,7 +684,7 @@ func _train_checks(main, saves: TestSave) -> void:
         _check(main.side_scroll.get_global_rect().end.x <= main.size.x and main.navigation.get_global_rect().end.y <= main.size.y, "面板越界 " + str(viewport))
         _check(profile.max_scroll() > 0 and rect.has_point(profile.car_rect(1).get_center()), "工坊或横向拖动不可用")
         _check(rect.encloses(profile.cab_rect()) and profile.car_rect(1).end.x < profile.car_rect(0).position.x and profile.car_rect(0).end.x < profile.cab_rect().position.x, "列车应从左至右排列工坊、货运、车头")
-        _check(main.car_buttons.get_child(0).text.begins_with("2  工坊") and main.car_buttons.get_child(1).text.begins_with("1  货运") and main.car_buttons.get_child(2).text == "车头", "导航与列车顺序不一致")
+        _check(main.car_buttons.get_child(0).text.begins_with("2  工坊") and main.car_buttons.get_child(1).text.begins_with("1  货运") and main.car_buttons.get_child(2).text == "空车位  +" and main.car_buttons.get_child(3).text == "车头", "导航与列车顺序不一致")
         await _click_train(profile, profile.cab_rect().get_center())
         _check(main.page == "cab", "右侧车头点击未进入驾驶室")
         await _escape()
@@ -724,10 +726,11 @@ func _train_checks(main, saves: TestSave) -> void:
     _check(profile.focused == -1 and not profile.down, "拖动失焦后触发选车")
     await _press("车头")
     await _press("观察位")
-    _check(main.page == "party" and _find_button(main, "出战中  ·  任") != null, "车头观察位无法查看队伍")
+    _check(main.page == "economy_confirm" and main.economy_quote.action == "job", "车头观察位无法预览岗位变更")
+    await _escape()
     await _press("工坊车厢")
     await _press("工坊技师")
-    _check(main.page == "party" and _find_button(main, "出战中  ·  麦") != null, "工坊岗位无法查看队伍")
+    _check(main.page == "economy_confirm" and main.economy_quote.action == "job", "工坊岗位无法预览岗位变更")
     await _escape()
     await _press("拆解台")
     await _press("查看解锁任务")
@@ -1057,6 +1060,7 @@ func _check(condition: bool, message: String) -> void:
     checks += 1
     if not condition:
         failures.append(message)
+        print("SCENE FAIL ",message)
 
 func _left_click_event(point: Vector2, pressed: bool) -> void:
     var event := InputEventMouseButton.new()
@@ -1140,3 +1144,53 @@ func _shooting_checks(level, raider: Dictionary) -> void:
     _left_click_event(button, true)
     _left_click_event(button, false)
     _check(App.inventory_service.get_amount("ammo") == ammo and run.ammo_spent==3 and not level.trigger_held, "点击撤离消耗弹药")
+
+func _commission_ui() -> void:
+    if App.game_state.economy.commissioned: return
+    await _press("启动 拆解台")
+    await _press("确认办理")
+    await _press("首次调试拆解台")
+    await _press("确认办理")
+
+func _economy_ui_checks(main, saves: TestSave) -> void:
+    var baseline: Dictionary = App.game_state.duplicate(true)
+    var original_disk := FileAccess.get_file_as_string(saves.path)
+    await _press("站台")
+    _check(main.page == "station" and main.side.get_node("EconomyAmount") != null,"M10 站台和数量入口")
+    main.side.get_node("EconomyAmount").value = 3
+    await _press("购买弹药")
+    _check(main.page == "economy_confirm" and main.economy_quote.delta.ammo == 3 and main.economy_quote.delta.credit == -6,"M10 数量选择和报价")
+    await _escape()
+    _check(App.game_state == baseline,"M10 取消交易不扣费")
+    await _press("购买弹药")
+    saves.fail_write = true
+    var confirm := _find_button(main,"确认办理")
+    confirm.pressed.emit()
+    confirm.pressed.emit()
+    await scene_tree.process_frame
+    await scene_tree.process_frame
+    _check(App.game_state.inventory.ammo == 63 and App.game_state.inventory.credit == 294 and App.unsaved,"M10 连点交易仅成交一次")
+    _check(FileAccess.get_file_as_string(saves.path) == original_disk,"M10 写盘失败保留原档")
+    saves.fail_write = false
+    await _press("保存")
+    _check(not App.unsaved and saves.load_state().state.inventory.ammo == 63,"M10 只重试保存")
+    await _press("读取")
+    _check(App.game_state.inventory.ammo == 63,"M10 经营读档")
+    await _press("空车位")
+    var empty_slot: Dictionary = main.economy_quote.duplicate(true)
+    await _escape()
+    await _press("站台")
+    await _press("加挂第三节")
+    _check(main.economy_quote.delta == empty_slot.delta and main.economy_quote.args == empty_slot.args,"M10 两个购车入口同价")
+    await _press("确认办理")
+    _check(App.train_service.get_cars().size() == 3 and App.train_service.get_car(2).instance_id == "car_3","M10 第三车厢落地")
+    await _press("3  货运")
+    _check(main.profile.focused == 2 and main.profile.cars[2].installed_modules.is_empty(),"M10 同型车厢选择隔离")
+    App.game_state = baseline
+    App._rebuild_services()
+    _check(saves.save_state(App.game_state).ok,"M10 测试档复原")
+    main.profile.focus_car(-1)
+    main._show_page("train")
+    main.economy_amount = 1
+    await scene_tree.process_frame
+    await scene_tree.process_frame

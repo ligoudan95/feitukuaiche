@@ -16,7 +16,7 @@ func skill_data(a: Dictionary) -> Dictionary:
     var s: Dictionary = ctx.crew.skills[a.skill].duplicate()
     if a.id == Crew.LAN and ctx.crew.upgraded():
         s.radius += ctx.crew.perks.gesture_m
-    if a.id == Crew.MAI and ctx.crew.upgraded():
+    if a.id == Crew.MAI and ctx.crew.upgraded() and ctx.crew.state.growth.choice != "recycle":
         s.cast = ctx.crew.perks.fast_cast
     return s
 

@@ -59,6 +59,14 @@ static func migrate(payload: Dictionary, registry) -> Dictionary:
                     if goal.target_id == "mechanical_part" and loaded.inventory.mechanical_part < goal.amount:
                         loaded.visit["legacy_parts"] = int(goal.amount - loaded.inventory.mechanical_part)
                         loaded.visit.opened.erase("shelf_crate")
+    if not loaded.train.get("cars") is Array or not loaded.get("unlocked_nodes") is Array:
+        return {}
+    for car in loaded.train.cars:
+        if not car is Dictionary or not car.get("installed_modules") is Array:
+            return {}
+    if loaded.has("economy") and not preload("res://scripts/core/economy_validator.gd").valid_state(registry,loaded):
+        return {}
+    preload("res://scripts/core/economy_policy.gd").initialize(registry, loaded)
     return loaded
 
 

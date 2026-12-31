@@ -278,7 +278,7 @@ func _car(index: int, car: Dictionary) -> void:
 		draw_circle(Vector2(669, 60), 14, GOLD)
 	if car.condition < 1.0:
 		draw_polyline(PackedVector2Array([Vector2(86, 43), Vector2(114, 70), Vector2(103, 91), Vector2(121, 115)]), Color("ff8b66"), 8)
-		_caption("受损", 16, 36, 152, 36, Color("ffbe98"))
+		_caption(car.get("condition_label","受损"), 16, 36, 240, 36, Color("ffbe98"))
 
 func _inside(car: Dictionary) -> void:
 	_caption("%s     /     车况 %d%%" % [car.display_name, roundi(car.condition * 100)], 96, 91, 576, 24, PAPER)
@@ -303,6 +303,8 @@ func _inside(car: Dictionary) -> void:
 			draw_rect(Rect2(x - 49, 132, 98, 76), Color("91593d"))
 			for i in 3:
 				draw_rect(Rect2(x - 33, 145 + i * 16, 66, 7), GOLD)
+		if not id.is_empty():
+			_caption("运行" if id in car.get("running",[]) else "停机", rect.position.x, 273, rect.size.x, 18, MINT if id in car.get("running",[]) else GOLD)
 		_caption(slot_names.get(id, "空位 %d" % (slot + 1)), rect.position.x, 247, rect.size.x, 25, MINT)
 
 func _crate(x: float, y: float, w: float, h: float) -> void:

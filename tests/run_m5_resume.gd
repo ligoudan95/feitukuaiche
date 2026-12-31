@@ -19,9 +19,9 @@ func _init() -> void:
     var ok := false
     match args[0]:
         "departure":
-            ok = c.travel.start_travel("old_yard").ok and c.state.train.fuel_amount == 25
+            ok = c.travel.start_travel("old_yard").ok and c.state.train.fuel_amount == 24
         "extraction":
-            ok = c.state.train.fuel_amount == 25 and c.travel.resolve_pending_event("engineer_repair").ok
+            ok = c.state.train.fuel_amount == 24 and c.travel.resolve_pending_event("engineer_repair").ok
             ok = ok and c.exploration.start_exploration("old_yard").ok
             var battle = c.exploration.battle
             var box: Dictionary = c.exploration.get_container("repair_locked")
@@ -34,12 +34,14 @@ func _init() -> void:
             ok = c.exploration.report_pending() and c.state.inventory.credit == 300 and c.state.inventory.mechanical_part == 8
             ok = ok and c.exploration.dismiss_report() and not c.exploration.dismiss_report()
             ok = ok and c.quests.claim_reward("quest_departure").ok
-            ok = ok and c.train.install_module(1, "disassembly_bench").ok and c.quests.unlock_red_relay().ok
+            ok = ok and c.train.install_module(1, "disassembly_bench").ok
+            _commission(c)
+            ok = ok and c.quests.unlock_red_relay().ok
         "relay":
             ok = not c.exploration.report_pending() and c.quests.claim_reward("quest_departure").get("already_claimed", false) and c.state.inventory.credit == 380
             ok = ok and c.travel.start_travel("red_relay").ok and c.quests.claim_reward("quest_red_relay").ok
         "finished":
-            ok = c.quests.claim_reward("quest_red_relay").get("already_claimed", false) and c.state.train.fuel_amount == 16
+            ok = c.quests.claim_reward("quest_red_relay").get("already_claimed", false) and c.state.train.fuel_amount == 15
             ok = ok and c.state.inventory.electronic_part == 6 and c.state.travel_history.size() == 2
             for suffix in ["", ".tmp", ".bak"]:
                 if FileAccess.file_exists(base + suffix):

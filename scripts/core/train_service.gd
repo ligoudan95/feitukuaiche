@@ -8,6 +8,7 @@ func setup(data_registry, inventory_service, game_state: Dictionary) -> void:
     registry = data_registry
     inventory = inventory_service
     state = game_state
+    preload("res://scripts/core/economy_policy.gd").initialize(registry, state)
 
 func get_cars() -> Array:
     return state.get("train", {}).get("cars", [])
@@ -34,15 +35,19 @@ func _summarize(car: Dictionary) -> Dictionary:
         structure += float(module.get("structure_bonus", 0))
         weight += float(module.get("weight", 0))
         capacity += float(module.get("capacity_bonus", 0))
-        power_used += float(module.get("power_draw", 0))
+        if module_id in car.get("running", []):
+            power_used += float(module.get("power_draw", 0))
     return {
+        "instance_id": car.get("instance_id", ""),
+        "running": car.get("running", []).duplicate(),
+        "condition_label": condition_label(float(car.get("condition", 1.0))),
         "car_type_id": car.get("car_type_id", ""),
         "display_name": config.get("display_name", car.get("car_type_id", "")),
         "structure": structure,
         "weight": weight,
         "capacity": capacity,
         "install_slots": int(config.get("install_slots", 0)),
-        "power_output": power_output,
+        "power_output": power_output if float(car.get("condition",1.0)) >= float(registry.get_document("train_rules").condition.severe) else 0,
         "power_used": power_used,
         "installed_modules": installed.duplicate(),
         "condition": float(car.get("condition", 1.0))
@@ -59,8 +64,10 @@ func get_train_summary() -> Dictionary:
         total_power_output += summary.get("power_output", 0.0)
         total_power_used += summary.get("power_used", 0.0)
         total_structure += summary.get("structure", 0.0)
+    var mass: Dictionary = preload("res://scripts/core/economy_policy.gd").mass(registry,state)
     return {
-        "total_weight": total_weight,
+        "mass": mass,
+        "total_weight": mass.transport,
         "total_power_output": total_power_output,
         "total_power_used": total_power_used,
         "total_structure": total_structure,
@@ -85,7 +92,7 @@ func compatible_modules(index: int) -> Array[String]:
     return result
 
 func _docked() -> bool:
-    return state.get("pending_travel", {}).is_empty() and state.get("exploration", {}).is_empty()
+    return state.get("pending_travel", {}).is_empty() and state.get("exploration", {}).is_empty() and state.get("pending_settlement", {}).is_empty() and not state.get("last_exploration_result",{}).get("report",{}).get("unread",false)
 
 func can_install(index: int, module_id: String) -> Dictionary:
     if not _docked():
@@ -97,6 +104,8 @@ func can_install(index: int, module_id: String) -> Dictionary:
         return {"ok": false, "error": "车厢或模块不存在"}
     if not state.get("unlocked_modules", []).has(module_id):
         return {"ok": false, "error": "模块尚未解锁"}
+    if module_id not in registry.get_document("train_rules").available_modules:
+        return {"ok":false,"error":"该设备为后续内容预告，暂不开放"}
     var installed: Array = car.get("installed_modules", [])
     if installed.size() >= int(car_config.get("install_slots", 0)):
         return {"ok": false, "error": "安装格已满"}
@@ -104,7 +113,17 @@ func can_install(index: int, module_id: String) -> Dictionary:
         return {"ok": false, "error": "同一车厢不能重复安装该模块"}
     if module_id not in compatible_modules(index):
         return {"ok": false, "error": "该车厢不支持此模块类型"}
+    if car.car_type_id == "workshop" and module_id != "disassembly_bench" and not state.economy.commissioned and installed.size() >= int(car_config.install_slots)-1:
+        return {"ok":false,"error":"请保留首装拆解台的工坊槽位"}
     var cost: Dictionary = get_module_cost(module_id)
+    var candidate: Dictionary = state.duplicate(true)
+    candidate.train.cars[index].installed_modules.append(module_id)
+    for id in cost:
+        candidate.inventory[id] = int(candidate.inventory[id])-int(cost[id])
+        if module_id != "disassembly_bench" and preload("res://scripts/core/economy_policy.gd").available(registry,state,id) < int(cost[id]):
+            return {"ok":false,"error":"请保留主线装台材料"}
+    var mass_error: String = preload("res://scripts/core/economy_policy.gd").fits(registry,candidate)
+    if not mass_error.is_empty(): return {"ok":false,"error":mass_error}
     if not inventory.can_afford(cost):
         return {"ok": false, "error": "资源不足", "cost": cost}
     return {"ok": true, "cost": cost}
@@ -123,6 +142,18 @@ func _install_module(index: int, module_id: String) -> Dictionary:
     var installed_modules: Array = cars[index].get("installed_modules", [])
     installed_modules.append(module_id)
     cars[index]["installed_modules"] = installed_modules
+    cars[index].paid[module_id] = check.cost.duplicate(true)
+    for id in check.cost:
+        var restricted := mini(int(check.cost[id]),int(state.economy.restricted.get(id,0))) if module_id == "disassembly_bench" else 0
+        state.economy.restricted[id] = int(state.economy.restricted.get(id,0))-restricted
+        cars[index].paid[module_id][id] -= restricted
+        state.economy.new_goods[id] = maxi(0,int(state.economy.new_goods.get(id,0))-int(check.cost[id]))
+    if module_id == "disassembly_bench":
+        var unused := int(state.economy.restricted.get("mechanical_part",0))
+        state.inventory.mechanical_part -= unused
+        state.economy.restricted.mechanical_part = 0
+    if float(registry.get_row("train_modules",module_id).power_draw) == 0:
+        cars[index].running.append(module_id)
     return {"ok": true, "car_index": index, "module_id": module_id, "cost": check.get("cost", {})}
 
 func _refund(module_id: String) -> Dictionary:
@@ -138,7 +169,21 @@ func can_remove(index: int, module_id: String) -> Dictionary:
     var installed: Array = car.get("installed_modules", [])
     if module_id not in installed:
         return {"ok": false, "error": "车厢没有安装该模块"}
+    if module_id == "disassembly_bench" and not state.economy.commissioned:
+        return {"ok":false,"error":"请先完成首次调试"}
     var refund := _refund(module_id)
+    var paid: Dictionary = car.get("paid",{}).get(module_id,get_module_cost(module_id))
+    for id in refund: refund[id] = floori(float(paid.get(id,0))*float(state.rules.module_remove_refund_rate))
+    var candidate: Dictionary = state.duplicate(true)
+    candidate.train.cars[index].installed_modules.erase(module_id)
+    for id in refund: candidate.inventory[id] += int(refund[id])
+    if module_id == "disassembly_bench":
+        var reserve: Dictionary = preload("res://scripts/core/economy_policy.gd").reserve(registry,candidate)
+        for id in get_module_cost(module_id):
+            if int(candidate.inventory[id]) < int(reserve.get(id,0)):
+                return {"ok":false,"error":"拆除后无法保留重装材料及必要油费"}
+    var capacity_error: String = preload("res://scripts/core/economy_policy.gd").fits(registry,candidate)
+    if not capacity_error.is_empty(): return {"ok":false,"error":capacity_error}
     for resource_id in refund:
         if not inventory.can_change(resource_id, int(refund[resource_id])):
             return {"ok": false, "error": "返还资源超过堆叠上限"}
@@ -152,6 +197,8 @@ func _remove_module(index: int, module_id: String) -> Dictionary:
     if not check.ok:
         return check
     get_car(index).installed_modules.erase(module_id)
+    get_car(index).running.erase(module_id)
+    get_car(index).paid.erase(module_id)
     for id in check.refund:
         inventory.add(id, check.refund[id])
     return {"ok": true, "car_index": index, "module_id": module_id, "refund": check.refund}
@@ -163,7 +210,7 @@ func preview_change(index: int, module_id: String, removing: bool) -> Dictionary
         return {"ok": false, "error": "车厢或模块不存在"}
     var check := can_remove(index, module_id) if removing else can_install(index, module_id)
     var cost := get_module_cost(module_id)
-    var change := _refund(module_id) if removing else cost
+    var change: Dictionary = check.get("refund",_refund(module_id)) if removing else cost
     var amounts := {}
     for id in change:
         var current: int = inventory.get_amount(id)
@@ -171,6 +218,7 @@ func preview_change(index: int, module_id: String, removing: bool) -> Dictionary
         amounts[id] = {"before": current, "after": after, "missing": maxi(0, -after)}
     if removing:
         car.installed_modules.erase(module_id)
+        car.running.erase(module_id)
     elif module_id not in car.installed_modules:
         car.installed_modules.append(module_id)
     return {"ok": check.ok, "error": check.get("error", ""), "index": index, "module_id": module_id,
@@ -191,9 +239,15 @@ func restore_condition(rate: float) -> void:
         car.condition = clampf(float(car.condition) + rate, 0.0, 1.0)
 
 func _atomic(id:String,operation:Callable)->Dictionary:
-    return preload("res://scripts/core/transaction_service.gd").execute(state,"train/"+id,["train","inventory"],func(candidate):
+    return preload("res://scripts/core/transaction_service.gd").execute(state,"train/"+id,["train","inventory","economy"],func(candidate):
         var resources=inventory.get_script().new()
         resources.setup(registry,candidate)
         var worker=get_script().new()
         worker.setup(registry,resources,candidate)
         return operation.call(worker))
+func condition_label(value: float) -> String:
+    var levels: Dictionary = registry.get_document("train_rules").condition
+    if value <= 0: return "停摆"
+    if value < float(levels.severe): return "严重受损"
+    if value < float(levels.normal): return "受损"
+    return "正常"

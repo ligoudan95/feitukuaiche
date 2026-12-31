@@ -103,7 +103,7 @@ func validate(loaded: Dictionary, slot: String) -> bool:
         or not _whole(loaded.get("travel_counter"))
     ):
         return false
-    if loaded.has("yard_corpses") and not _valid_corpses(loaded.yard_corpses, loaded.travel_counter):
+    if loaded.has("yard_corpses") and not loaded.yard_corpses.is_empty() and not _valid_corpses(loaded.yard_corpses, loaded.travel_counter):
         return false
     var pending: Dictionary = loaded.pending_travel
     if not pending.is_empty():
@@ -199,7 +199,7 @@ func validate(loaded: Dictionary, slot: String) -> bool:
         for key in ["before", "after", "healed"]:
             if not _whole(heal.get(key)):
                 return false
-    return true
+    return preload("res://scripts/core/economy_validator.gd").valid_state(registry, loaded)
 
 
 func _valid_corpses(record: Variant, travel: int) -> bool:

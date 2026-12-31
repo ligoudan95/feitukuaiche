@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "locomotive_weight": 12,
+  "fuel_capacity": 40,
+  "traction_capacity": 360,
+  "max_cars": 3,
+  "available_modules": [
+    "shelf_rack",
+    "disassembly_bench",
+    "ammo_bench"
+  ],
+  "repair": {
+    "scrap": 10,
+    "mechanical_part": 4
+  },
+  "condition": {
+    "normal": 0.9,
+    "severe": 0.5,
+    "temporary": 0.5
+  },
+  "damaged_scrap": 1,
+  "tow_fee": 18,
+  "debt_cap": 36,
+  "rescue_ammo": 18,
+  "trial_ammo": 8,
+  "trial_parts": 1,
+  "max_batch": 100
+}
